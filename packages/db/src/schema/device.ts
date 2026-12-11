@@ -24,6 +24,8 @@ export const deviceStatusEnum = pgEnum("device_status", [
 export const deviceProviderEnum = pgEnum("device_provider", [
 	"baileys",
 	"meta_cloud",
+	// Device-sombra de uma conta do Instagram conectada (módulo Instagram).
+	"instagram",
 ]);
 
 export const device = pgTable(
@@ -149,6 +151,8 @@ export const triggerTypeEnum = pgEnum("trigger_type", [
 	"any_message",
 	"webhook",
 	"schedule",
+	// Gatilho do Instagram (comentário/DM/story); detalhe no trigger_config.
+	"instagram",
 ]);
 
 export const flowStatusEnum = pgEnum("flow_status", [

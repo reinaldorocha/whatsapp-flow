@@ -17,6 +17,9 @@ export const contactSourceEnum = pgEnum("contact_source", [
 	"sync",
 	"manual",
 	"message",
+	"importacao",
+	"getfy",
+	"instagram",
 ]);
 
 export const contact = pgTable(
@@ -29,6 +32,7 @@ export const contact = pgTable(
 		jid: text("jid").notNull(),
 		identityKey: text("identity_key").notNull(),
 		phoneNumber: text("phone_number"),
+		email: text("email"),
 		name: text("name"),
 		pushName: text("push_name"),
 		profileName: text("profile_name"),
