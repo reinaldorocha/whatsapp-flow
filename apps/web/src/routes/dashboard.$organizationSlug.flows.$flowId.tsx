@@ -185,6 +185,21 @@ function getTriggerPayload(nodes: Node[]) {
 					tagNames: data.tagNames ?? [],
 				},
 			};
+		case "group_message":
+		case "group_member_joined":
+		case "group_member_left":
+			return {
+				triggerType: "group" as const,
+				triggerConfig: {
+					triggerKind: data.triggerKind,
+					keywords: parseTriggerKeywords(data),
+					matchType: data.matchType ?? "contains",
+					groupJid: data.groupJid?.trim() ? data.groupJid.trim() : null,
+					groupName: data.groupName?.trim() ? data.groupName.trim() : null,
+					senderFilter: data.senderFilter ?? "qualquer",
+					senderNumbers: data.senderNumbers ?? [],
+				},
+			};
 		default:
 			return null;
 	}

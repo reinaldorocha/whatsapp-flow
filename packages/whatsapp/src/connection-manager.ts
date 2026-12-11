@@ -28,6 +28,7 @@ import {
 	classifyDisconnectReason,
 	describeDisconnectOperation,
 } from "./disconnect-classification";
+import { isGroupAdminParticipant } from "./group-helpers";
 import { groupMetadataStore } from "./group-metadata-store";
 import {
 	derivePrivateIdentityKey,
@@ -960,6 +961,15 @@ export class ConnectionManager extends EventEmitter {
 							name: message.pushName ?? undefined,
 						};
 			if (this.connections.get(deviceId)?.socket !== socket) return;
+			const senderIsAdmin =
+				chatType === "group"
+					? isGroupAdminParticipant(groupInfo?.participants, [
+							message.key.participant ?? undefined,
+							message.key.participantAlt ?? undefined,
+							sender.jid,
+							sender.lid,
+						])
+					: undefined;
 			this.emit("device:message", {
 				deviceId,
 				provider: "baileys",
@@ -977,7 +987,14 @@ export class ConnectionManager extends EventEmitter {
 					type: chatType,
 					isGroup: chatType === "group",
 				},
-				sender,
+				sender: { ...sender, isAdmin: senderIsAdmin },
+				own: socket.user?.id
+					? {
+							jid: socket.user.id,
+							number: normalizeContactNumber(socket.user.id) ?? undefined,
+							lid: socket.user.lid ?? undefined,
+						}
+					: undefined,
 				group:
 					chatType === "group"
 						? {
@@ -1248,15 +1265,47 @@ export class ConnectionManager extends EventEmitter {
 		if (!socket || this.connections.get(deviceId)?.socket !== socket) return;
 
 		groupMetadataStore.invalidateDirty(deviceId, update.id);
+		let groupName: string | undefined;
 		try {
 			const metadata = await socket.groupMetadata(update.id);
 			if (this.connections.get(deviceId)?.socket !== socket) return;
+			groupName = metadata.subject;
 			this.handleGroupsUpsert(deviceId, [metadata], {
 				reconcileParticipants: true,
 			});
 		} catch {
 			// Keep the group dirty so Baileys fetches fresh metadata when needed.
+			// O evento de participante é emitido mesmo sem os metadados.
 		}
+		if (this.connections.get(deviceId)?.socket !== socket) return;
+		this.emit("device:group-participants", {
+			deviceId,
+			groupJid: update.id,
+			groupName,
+			action: update.action,
+			authorJid: update.author,
+			own: socket.user?.id
+				? {
+						jid: socket.user.id,
+						number: normalizeContactNumber(socket.user.id) ?? undefined,
+						lid: socket.user.lid ?? undefined,
+					}
+				: undefined,
+			participants: (update.participants ?? []).map((participant) => ({
+				jid: participant.id,
+				number:
+					normalizeContactNumber(participant.phoneNumber ?? participant.id) ??
+					undefined,
+				lid: participant.lid,
+				name: participant.notify ?? participant.name,
+				isAdmin: Boolean(
+					participant.isAdmin ||
+						participant.isSuperAdmin ||
+						participant.admin === "admin" ||
+						participant.admin === "superadmin",
+				),
+			})),
+		});
 	}
 
 	private handleGroupsUpsert(

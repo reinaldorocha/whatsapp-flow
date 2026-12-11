@@ -153,6 +153,8 @@ export const triggerTypeEnum = pgEnum("trigger_type", [
 	"schedule",
 	// Gatilho do Instagram (comentário/DM/story); detalhe no trigger_config.
 	"instagram",
+	// Gatilho de grupo do WhatsApp (mensagem/entrada/saída); detalhe no config.
+	"group",
 ]);
 
 export const flowStatusEnum = pgEnum("flow_status", [

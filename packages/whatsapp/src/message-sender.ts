@@ -5,18 +5,32 @@ export type TemplateHeaderParameter =
 	| { type: "image" | "video"; url: string }
 	| { type: "document"; url: string; fileName?: string };
 
+/**
+ * Menções em grupo (frente B). Evidência na lib instalada (Baileys
+ * 7.0.0-rc13): `Mentionable { mentions?: string[]; mentionAll?: boolean }`
+ * em `lib/Types/Message.d.ts` compõe texto/imagem/vídeo/enquete/álbum;
+ * em tempo de execução `lib/Utils/messages.js` grava
+ * `contextInfo.mentionedJid`/`nonJidMentions` em qualquer tipo de
+ * mensagem gerada (inclusive áudio/documento/figurinha, que o .d.ts
+ * não declara como Mentionable — por isso o cast nesses casos).
+ */
+export type MessageMentions = {
+	mentions?: string[];
+	mentionAll?: boolean;
+};
+
 export type OutgoingMessage =
-	| { type: "text"; text: string }
-	| { type: "image"; url: string; caption?: string }
-	| { type: "video"; url: string; caption?: string }
-	| { type: "audio"; url: string; ptt?: boolean }
-	| {
+	| ({ type: "text"; text: string } & MessageMentions)
+	| ({ type: "image"; url: string; caption?: string } & MessageMentions)
+	| ({ type: "video"; url: string; caption?: string } & MessageMentions)
+	| ({ type: "audio"; url: string; ptt?: boolean } & MessageMentions)
+	| ({
 			type: "document";
 			url: string;
 			fileName: string;
 			mimetype?: string;
 			caption?: string;
-	  }
+	  } & MessageMentions)
 	| { type: "location"; latitude: number; longitude: number; name?: string }
 	| {
 			type: "reaction";
@@ -40,15 +54,15 @@ export type OutgoingMessage =
 	  }
 	// Blocos do ZapRei (itens 14–16): figurinha, cartão de contato, link
 	// com prévia e botões copiar/link (com degradação por provedor).
-	| { type: "sticker"; url: string }
+	| ({ type: "sticker"; url: string } & MessageMentions)
 	| { type: "contact-card"; displayName: string; phone: string; vcard: string }
-	| {
+	| ({
 			type: "link-preview";
 			text: string;
 			url: string;
 			title?: string;
 			description?: string;
-	  }
+	  } & MessageMentions)
 	| {
 			type: "cta-buttons";
 			bodyText: string;
@@ -60,6 +74,13 @@ export type OutgoingMessage =
 			copyCodes: string[];
 	  };
 
+function mentionFields(message: MessageMentions) {
+	return {
+		...(message.mentions?.length ? { mentions: message.mentions } : {}),
+		...(message.mentionAll ? { mentionAll: true } : {}),
+	};
+}
+
 export async function sendWhatsAppMessage(
 	socket: WASocket,
 	jid: string,
@@ -67,28 +88,38 @@ export async function sendWhatsAppMessage(
 ) {
 	switch (message.type) {
 		case "text":
-			return socket.sendMessage(jid, { text: message.text });
+			return socket.sendMessage(jid, {
+				text: message.text,
+				...mentionFields(message),
+			});
 		case "image":
 			return socket.sendMessage(jid, {
 				image: { url: message.url },
 				caption: message.caption,
+				...mentionFields(message),
 			});
 		case "video":
 			return socket.sendMessage(jid, {
 				video: { url: message.url },
 				caption: message.caption,
+				...mentionFields(message),
 			});
 		case "audio":
+			// Áudio não é Mentionable no .d.ts; o runtime aplica o
+			// contextInfo mesmo assim (ver MessageMentions).
 			return socket.sendMessage(jid, {
 				audio: { url: message.url },
 				ptt: message.ptt,
-			});
+				...mentionFields(message),
+			} as never);
 		case "document":
 			return socket.sendMessage(jid, {
 				document: { url: message.url },
 				fileName: message.fileName,
 				mimetype: message.mimetype ?? "application/octet-stream",
-			});
+				caption: message.caption,
+				...mentionFields(message),
+			} as never);
 		case "location":
 			return socket.sendMessage(jid, {
 				location: {
@@ -117,7 +148,10 @@ export async function sendWhatsAppMessage(
 				"Template messages are only supported by Meta Cloud API devices",
 			);
 		case "sticker":
-			return socket.sendMessage(jid, { sticker: { url: message.url } });
+			return socket.sendMessage(jid, {
+				sticker: { url: message.url },
+				...mentionFields(message),
+			} as never);
 		case "contact-card":
 			return socket.sendMessage(jid, {
 				contacts: {
@@ -130,6 +164,7 @@ export async function sendWhatsAppMessage(
 			return socket.sendMessage(jid, {
 				text: message.text,
 				...(linkPreview ? { linkPreview } : {}),
+				...mentionFields(message),
 			});
 		}
 		case "cta-buttons": {

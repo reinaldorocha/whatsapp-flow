@@ -26,7 +26,7 @@
  * modo usado (nativo/degradado) para auditoria.
  */
 
-export type RecipientType = "contato" | "grupo" | "numero";
+export type RecipientType = "contato" | "grupo" | "numero" | "grupo_do_gatilho";
 
 export type RecipientConfig = {
 	recipientType?: string;
@@ -52,8 +52,26 @@ export type RecipientResolution =
 export function resolveRecipientJid(
 	config: RecipientConfig,
 	replyJid: string,
+	variables?: Record<string, string>,
 ): RecipientResolution {
 	const type = (config.recipientType ?? "contato") as RecipientType;
+	if (type === "grupo_do_gatilho") {
+		// Grupo que disparou o fluxo (gatilho de grupo/participante):
+		// o JID vem nas variáveis da execução, não na configuração.
+		const jid = (variables?._grupo_jid ?? "").trim();
+		if (!/^\d+(-\d+)?@g\.us$/.test(jid)) {
+			return {
+				ok: false,
+				error:
+					"Bloco com destinatário grupo do gatilho, mas esta execução não veio de um grupo (use o gatilho de mensagem/participante de grupo)",
+			};
+		}
+		return {
+			ok: true,
+			jid,
+			descricao: `grupo:${variables?._grupo_nome?.trim() || jid}`,
+		};
+	}
 	if (type === "grupo") {
 		const jid = (config.groupJid ?? "").trim();
 		if (!/^\d+(-\d+)?@g\.us$/.test(jid)) {
@@ -371,6 +389,11 @@ export function simulateFlow(input: SimInput): SimResult {
 		const resolution = resolveRecipientJid(
 			node.data as RecipientConfig,
 			phone ? `${phone}@s.whatsapp.net` : "",
+			// Na simulação o grupo do gatilho é fictício, só p/ descrever.
+			{
+				_grupo_jid: "120207000000000000@g.us",
+				_grupo_nome: "grupo do gatilho (simulação)",
+			},
 		);
 		return resolution.ok
 			? resolution.descricao === "contato"

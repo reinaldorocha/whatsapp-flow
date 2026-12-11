@@ -57,12 +57,19 @@ export type CampaignRecord = {
 	allowTransactionalSmtp: boolean;
 	scheduledAt: Date | null;
 	startedAt: Date | null;
+	/** Tipo de público (ex.: "grupos"); opcional p/ compatibilidade. */
+	audienceTipo?: string;
+	/** texto | imagem | link (WhatsApp). */
+	messageType?: "texto" | "imagem" | "link";
+	mediaUrl?: string | null;
 };
 
 export type CampaignRecipientRecord = {
 	id: string;
 	campaignId: string;
 	contactId: string | null;
+	/** Grupo do WhatsApp (campanha de grupos); destination = JID @g.us. */
+	groupId?: string | null;
 	channel: CampaignChannel;
 	destination: string;
 	name: string | null;
@@ -114,6 +121,8 @@ export interface CampaignStore {
 		tenantId: string;
 		channel: CampaignChannel;
 		since: Date;
+		/** true = só envios para grupos; false = só contatos (teto separado). */
+		somenteGrupos?: boolean;
 	}): Promise<number>;
 }
 
@@ -172,8 +181,13 @@ function recipientVariables(recipient: CampaignRecipientRecord) {
 	return {
 		nome,
 		primeiro_nome: nome.split(/\s+/)[0] ?? "",
-		telefone: recipient.channel === "whatsapp" ? recipient.destination : "",
+		telefone:
+			recipient.channel === "whatsapp" && !recipient.groupId
+				? recipient.destination
+				: "",
 		email: recipient.channel === "email" ? recipient.destination : "",
+		grupo: recipient.groupId ? nome : "",
+		nome_grupo: recipient.groupId ? nome : "",
 	};
 }
 
@@ -238,6 +252,8 @@ export async function processCampaignDispatch(
 		tenantId: campaign.tenantId,
 		channel: campaign.channel,
 		since: startOfDay(now),
+		// Teto de grupos/dia separado do teto de contatos.
+		somenteGrupos: campaign.audienceTipo === "grupos",
 	});
 	if (sentToday >= limit) {
 		const nextRunAt = nextDayStart(now);
@@ -257,13 +273,15 @@ export async function processCampaignDispatch(
 	}
 
 	// Opt-out reconferido na hora do envio (pode ter pedido PARAR depois
-	// que o público foi montado).
+	// que o público foi montado). Grupo não tem opt-out por PARAR: quem
+	// não quer, sai do grupo; o controle é enviar só p/ grupos legítimos.
 	if (
-		await store.isOptedOut({
+		!recipient.groupId &&
+		(await store.isOptedOut({
 			tenantId: campaign.tenantId,
 			channel: campaign.channel,
 			destination: recipient.destination,
-		})
+		}))
 	) {
 		await store.updateRecipient(recipient.id, {
 			status: "opt_out",

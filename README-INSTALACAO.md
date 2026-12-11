@@ -353,6 +353,27 @@ reputação do e-mail transacional. Guia completo e avisos de risco de
 banimento: [docs/CAMPANHAS.md](docs/CAMPANHAS.md). Comece com número de
 teste e lista pequena.
 
+## 9.2 Grupos do WhatsApp (gatilhos, boas-vindas e moderação)
+
+Só funciona com número por QR (Baileys); a API oficial da Meta não tem
+grupos. No editor de fluxos, o bloco de gatilho ganhou **Mensagem em
+grupo do WhatsApp** (palavra-chave contém/exata/qualquer mensagem, grupo
+específico ou qualquer grupo, quem pode disparar: qualquer participante,
+só admins ou números específicos), **Novo participante em grupo** e
+**Saída de participante de grupo**. Variáveis: `{{grupo_nome}}`,
+`{{participante_nome}}`, `{{participante_telefone}}` e `{{mensagem}}`.
+Nos blocos de envio, o destinatário **grupo do gatilho** responde no
+grupo que disparou o fluxo. Mensagem do próprio número não redispara.
+
+Na tela **Grupos**, cada grupo tem **Boas-vindas e moderação**:
+mensagem de boas-vindas no grupo e/ou privada ao novo participante e
+moderação básica (apagar mensagem com link e/ou palavras proibidas,
+avisar no grupo e, se você ligar, remover quem repetir). Apagar e
+remover só funcionam se o número conectado for **admin do grupo**; sem
+admin, a ação fica registrada no histórico do grupo e o aviso é
+enviado, mas a mensagem não é apagada. Admins do grupo não são
+moderados.
+
 ## 10. Backup, atualização e operação
 
 **Backup do banco** (rode com frequência e guarde fora da VPS):

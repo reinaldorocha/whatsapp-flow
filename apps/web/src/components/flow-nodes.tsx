@@ -40,6 +40,7 @@ import {
 	ThumbsUp,
 	Trash2,
 	UserRound,
+	UsersRound,
 	Variable,
 	Video,
 	Webhook,
@@ -63,7 +64,10 @@ export type TriggerKind =
 	| "schedule"
 	| "instagram_comment"
 	| "instagram_dm"
-	| "instagram_story";
+	| "instagram_story"
+	| "group_message"
+	| "group_member_joined"
+	| "group_member_left";
 
 export interface TriggerNodeData {
 	id: "trigger";
@@ -87,9 +91,15 @@ export interface TriggerNodeData {
 	postIds?: string[];
 	/** Instagram: gatilho por tag — só dispara se o contato tiver uma destas. */
 	tagNames?: string[];
+	/** Grupo: grupo específico (JID); vazio = qualquer grupo do dispositivo. */
+	groupJid?: string;
+	groupName?: string;
+	/** Grupo: quem pode disparar (qualquer participante/só admins/números). */
+	senderFilter?: "qualquer" | "admins" | "numeros";
+	senderNumbers?: string[];
 }
 
-export type RecipientType = "contato" | "grupo" | "numero";
+export type RecipientType = "contato" | "grupo" | "numero" | "grupo_do_gatilho";
 
 export interface RecipientFields {
 	/** Destinatário do bloco: cliente, grupo do WhatsApp ou número fixo. */
@@ -463,6 +473,9 @@ export function getNodeChannel(data: FlowNodeData): FlowChannel {
 		switch ((data as TriggerNodeData).triggerKind) {
 			case "keyword":
 			case "any_message":
+			case "group_message":
+			case "group_member_joined":
+			case "group_member_left":
 				return "whatsapp";
 			case "instagram_comment":
 			case "instagram_dm":
@@ -481,7 +494,11 @@ export function getChannelForNodeType(
 	triggerKind?: string,
 ): FlowChannel {
 	if (type === "trigger") {
-		if (triggerKind === "keyword" || triggerKind === "any_message")
+		if (
+			triggerKind === "keyword" ||
+			triggerKind === "any_message" ||
+			triggerKind?.startsWith("group_")
+		)
 			return "whatsapp";
 		if (triggerKind?.startsWith("instagram")) return "instagram";
 		return "logica";
@@ -765,6 +782,22 @@ export function TriggerNode({ data, selected }: NodeProps) {
 				return d.webhookToken ? "Webhook protegido" : "Gatilho por webhook";
 			case "schedule":
 				return d.cronExpression ?? "Defina o agendamento abaixo";
+			case "group_message": {
+				const onde = d.groupName ? `Grupo ${d.groupName}` : "Qualquer grupo";
+				if (d.matchType === "any") return `${onde}: qualquer mensagem`;
+				const keywords = normalizeKeywords(d);
+				return keywords.length
+					? `${onde}: ${keywords.slice(0, 3).join(", ")}`
+					: `${onde}: defina as palavras-chave`;
+			}
+			case "group_member_joined":
+				return d.groupName
+					? `Novo participante em ${d.groupName}`
+					: "Novo participante em qualquer grupo";
+			case "group_member_left":
+				return d.groupName
+					? `Saída de participante de ${d.groupName}`
+					: "Saída de participante de qualquer grupo";
 			case "instagram_comment":
 			case "instagram_dm":
 			case "instagram_story": {
@@ -792,6 +825,10 @@ export function TriggerNode({ data, selected }: NodeProps) {
 				return Globe;
 			case "schedule":
 				return Clock;
+			case "group_message":
+			case "group_member_joined":
+			case "group_member_left":
+				return UsersRound;
 			case "instagram_comment":
 			case "instagram_dm":
 			case "instagram_story":

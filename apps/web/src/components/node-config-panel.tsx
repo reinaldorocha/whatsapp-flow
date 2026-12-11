@@ -510,6 +510,11 @@ function getFlowVariables(
 		"boleto_url",
 		"checkout_url",
 		"link_acesso",
+		// Variáveis dos gatilhos de grupo do WhatsApp.
+		"grupo_nome",
+		"participante_nome",
+		"participante_telefone",
+		"mensagem",
 	]);
 	const upstreamNodeIds = getUpstreamNodeIds(currentNodeId, edges);
 
@@ -3279,6 +3284,154 @@ function TriggerInstagramConfig({
 	);
 }
 
+function TriggerGroupConfig({
+	data,
+	deviceId,
+	onUpdate,
+}: {
+	data: TriggerNodeData;
+	deviceId?: string | null;
+	onUpdate: (d: Partial<FlowNodeData>) => void;
+}) {
+	const trpc = useTRPC();
+	const { data: groups = [], isLoading } = useQuery({
+		...trpc.group.list.queryOptions({
+			deviceId: deviceId ?? undefined,
+			limit: 100,
+		}),
+	});
+	const isMessage = data.triggerKind === "group_message";
+	return (
+		<>
+			<Field label="Grupo">
+				<Select
+					items={{
+						"": "Qualquer grupo do dispositivo",
+						...Object.fromEntries(
+							groups.map((group) => [group.jid, group.subject]),
+						),
+						...(data.groupJid && !groups.some((g) => g.jid === data.groupJid)
+							? { [data.groupJid]: data.groupName || data.groupJid }
+							: {}),
+					}}
+					value={data.groupJid ?? ""}
+					onValueChange={(value) => {
+						const group = groups.find((g) => g.jid === value);
+						onUpdate({
+							groupJid: value || undefined,
+							groupName: group?.subject ?? "",
+						});
+					}}
+				>
+					<SelectTrigger className="h-7 w-full text-xs" size="sm">
+						<SelectValue
+							placeholder={
+								isLoading ? "Carregando grupos..." : "Qualquer grupo"
+							}
+						/>
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value="">Qualquer grupo do dispositivo</SelectItem>
+						{groups.map((group) => (
+							<SelectItem key={group.jid} value={group.jid}>
+								{group.subject} ({group.participantCount} participantes)
+							</SelectItem>
+						))}
+						{data.groupJid && !groups.some((g) => g.jid === data.groupJid) && (
+							<SelectItem value={data.groupJid}>
+								{data.groupName || data.groupJid} (não sincronizado)
+							</SelectItem>
+						)}
+					</SelectContent>
+				</Select>
+			</Field>
+			{isMessage && (
+				<>
+					<Field label="Correspondência da palavra-chave">
+						<Select
+							items={{
+								contains: "Contém a palavra-chave",
+								exact: "Texto exato",
+								any: "Qualquer mensagem",
+							}}
+							value={data.matchType ?? "contains"}
+							onValueChange={(value) =>
+								onUpdate({
+									matchType: value as TriggerNodeData["matchType"],
+								})
+							}
+						>
+							<SelectTrigger className="h-7 w-full text-xs" size="sm">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="contains">Contém a palavra-chave</SelectItem>
+								<SelectItem value="exact">Texto exato</SelectItem>
+								<SelectItem value="any">Qualquer mensagem</SelectItem>
+							</SelectContent>
+						</Select>
+					</Field>
+					{data.matchType !== "any" && (
+						<TriggerKeywordConfig data={data} onUpdate={onUpdate} />
+					)}
+					<Field label="Quem pode disparar">
+						<Select
+							items={{
+								qualquer: "Qualquer participante",
+								admins: "Só admins do grupo",
+								numeros: "Números específicos",
+							}}
+							value={data.senderFilter ?? "qualquer"}
+							onValueChange={(value) =>
+								onUpdate({
+									senderFilter: value as TriggerNodeData["senderFilter"],
+								})
+							}
+						>
+							<SelectTrigger className="h-7 w-full text-xs" size="sm">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="qualquer">Qualquer participante</SelectItem>
+								<SelectItem value="admins">Só admins do grupo</SelectItem>
+								<SelectItem value="numeros">Números específicos</SelectItem>
+							</SelectContent>
+						</Select>
+					</Field>
+					{data.senderFilter === "numeros" && (
+						<Field label="Números que podem disparar (com DDI e DDD)">
+							<Input
+								className="h-7 text-xs"
+								placeholder="5586999990000, 5586888880000"
+								value={(data.senderNumbers ?? []).join(", ")}
+								onChange={(e) =>
+									onUpdate({
+										senderNumbers: e.target.value
+											.split(/[,;\n]/)
+											.map((item) => item.trim())
+											.filter(Boolean),
+									})
+								}
+							/>
+						</Field>
+					)}
+				</>
+			)}
+			<p className="text-[10px] text-muted-foreground">
+				Variáveis disponíveis: {"{{grupo_nome}}"}, {"{{participante_nome}}"},{" "}
+				{"{{participante_telefone}}"} e {"{{mensagem}}"}. Mensagem do próprio
+				número não redispara o gatilho. Nos blocos de envio, destinatário "grupo
+				do gatilho" responde neste grupo
+				{isMessage
+					? '; "cliente da conversa" também responde no grupo.'
+					: '; "cliente da conversa" manda DM para o participante.'}{" "}
+				O fluxo precisa estar vinculado ao dispositivo (número por QR) e ativo.
+				Boas-vindas simples e moderação ficam na tela de Grupos.
+			</p>
+		</>
+	);
+}
+
 function TriggerConfigForm({
 	data,
 	flowId,
@@ -3305,6 +3458,9 @@ function TriggerConfigForm({
 						instagram_comment: "Comentário no Instagram",
 						instagram_dm: "DM no Instagram",
 						instagram_story: "Resposta a story no Instagram",
+						group_message: "Mensagem em grupo do WhatsApp",
+						group_member_joined: "Novo participante em grupo",
+						group_member_left: "Saída de participante de grupo",
 					}}
 					value={kind}
 					onValueChange={(value) =>
@@ -3343,6 +3499,15 @@ function TriggerConfigForm({
 			)}
 			{kind === "schedule" && (
 				<TriggerScheduleConfig data={data} onUpdate={onUpdate} />
+			)}
+			{(kind === "group_message" ||
+				kind === "group_member_joined" ||
+				kind === "group_member_left") && (
+				<TriggerGroupConfig
+					data={data}
+					deviceId={deviceId}
+					onUpdate={onUpdate}
+				/>
 			)}
 			{(kind === "instagram_comment" ||
 				kind === "instagram_dm" ||

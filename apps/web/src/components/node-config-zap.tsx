@@ -128,6 +128,13 @@ export function RecipientSelector({
 					</Hint>
 				</>
 			)}
+			{recipientType === "grupo_do_gatilho" && (
+				<Hint>
+					Envia para o grupo que disparou o fluxo (gatilho de mensagem em grupo
+					ou de entrada/saída de participante). Se a execução não veio de um
+					grupo, o bloco registra erro e o fluxo segue.
+				</Hint>
+			)}
 			{recipientType === "numero" && (
 				<Field label="Número fixo (com DDI e DDD)">
 					<Input

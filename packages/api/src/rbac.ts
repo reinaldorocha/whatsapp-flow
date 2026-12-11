@@ -288,3 +288,5 @@ export async function userHasAnyRole(
 		.limit(1);
 	return Number(row?.total ?? 0) > 0;
 }
+
+export { menuPermissions, menuReadPermissionKeys } from "./rbac-menu";

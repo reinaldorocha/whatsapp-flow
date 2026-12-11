@@ -56,6 +56,7 @@ mock.module("../engine/flow-node-secrets", () => ({
 
 const {
 	flowRouter,
+	getTriggerPayload,
 	getTriggerTagIds,
 	sanitizeTriggerConfigForStorage,
 	validateFlowGraph,
@@ -1040,5 +1041,89 @@ describe("validateFlowGraph blocos do ZapRei (itens 14–16)", () => {
 				validateFlowGraph([triggerNode(), node as never, endNode], edges),
 			).toContain(trecho);
 		}
+	});
+});
+
+describe("gatilho de grupo do WhatsApp", () => {
+	const groupTrigger = (data: Record<string, unknown>) => ({
+		id: "trigger",
+		type: "trigger",
+		data: { nodeType: "trigger", ...data },
+	});
+	const sendText = {
+		id: "n1",
+		type: "send-text",
+		data: {
+			text: "Oi {{participante_nome}}!",
+			recipientType: "grupo_do_gatilho",
+		},
+	};
+	const edges = [{ id: "e1", source: "trigger", target: "n1" }];
+
+	test("payload do gatilho de mensagem em grupo", () => {
+		const payload = getTriggerPayload([
+			groupTrigger({
+				triggerKind: "group_message",
+				keywords: ["preço"],
+				matchType: "contains",
+				groupJid: "120207000000000000@g.us",
+				groupName: "Clientes VIP",
+				senderFilter: "numeros",
+				senderNumbers: ["+55 86 99999-0000"],
+			}) as never,
+		]);
+		expect(payload?.triggerType).toBe("group");
+		expect(payload?.triggerConfig).toMatchObject({
+			triggerKind: "group_message",
+			groupJid: "120207000000000000@g.us",
+			senderFilter: "numeros",
+			senderNumbers: ["5586999990000"],
+		});
+	});
+
+	test("payload de entrada/saída de participante", () => {
+		for (const triggerKind of ["group_member_joined", "group_member_left"]) {
+			const payload = getTriggerPayload([
+				groupTrigger({ triggerKind }) as never,
+			]);
+			expect(payload?.triggerType).toBe("group");
+			expect(payload?.triggerConfig).toMatchObject({
+				triggerKind,
+				groupJid: null,
+			});
+		}
+	});
+
+	test("validação: palavra-chave obrigatória e destinatário grupo do gatilho válido", () => {
+		expect(
+			validateFlowGraph(
+				[
+					groupTrigger({ triggerKind: "group_message", keywords: [] }) as never,
+					sendText as never,
+				],
+				edges as never,
+			),
+		).toContain("palavra-chave");
+		expect(
+			validateFlowGraph(
+				[
+					groupTrigger({
+						triggerKind: "group_message",
+						keywords: ["preço"],
+					}) as never,
+					sendText as never,
+				],
+				edges as never,
+			),
+		).toBeNull();
+		expect(
+			validateFlowGraph(
+				[
+					groupTrigger({ triggerKind: "group_member_joined" }) as never,
+					sendText as never,
+				],
+				edges as never,
+			),
+		).toBeNull();
 	});
 });

@@ -114,7 +114,7 @@ async function requireTriggerTagOwnership(
 	}
 }
 
-function getTriggerPayload(nodes: FlowNode[]) {
+export function getTriggerPayload(nodes: FlowNode[]) {
 	const trigger = nodes.find((node) => node.type === "trigger");
 	const data = (trigger?.data ?? {}) as Record<string, unknown>;
 	const kind = data.triggerKind;
@@ -178,6 +178,43 @@ function getTriggerPayload(nodes: FlowNode[]) {
 						...new Set(
 							(Array.isArray(data.tagNames) ? data.tagNames : [])
 								.map((item) => String(item).trim())
+								.filter(Boolean),
+						),
+					],
+				},
+			};
+		case "group_message":
+		case "group_member_joined":
+		case "group_member_left":
+			return {
+				triggerType: "group" as const,
+				triggerConfig: {
+					triggerKind: kind,
+					keywords: parseTriggerKeywords(data),
+					matchType:
+						data.matchType === "exact" || data.matchType === "any"
+							? data.matchType
+							: "contains",
+					groupJid:
+						typeof data.groupJid === "string" &&
+						/^\d+(-\d+)?@g\.us$/.test(data.groupJid.trim())
+							? data.groupJid.trim()
+							: null,
+					groupName:
+						typeof data.groupName === "string" && data.groupName.trim()
+							? data.groupName.trim()
+							: null,
+					senderFilter:
+						data.senderFilter === "admins" || data.senderFilter === "numeros"
+							? data.senderFilter
+							: "qualquer",
+					senderNumbers: [
+						...new Set(
+							(Array.isArray(data.senderNumbers)
+								? data.senderNumbers
+								: String(data.senderNumbers ?? "").split(/[\n,;]/)
+							)
+								.map((item) => String(item).replace(/\D/g, ""))
 								.filter(Boolean),
 						),
 					],
@@ -891,6 +928,8 @@ function validateZapNode(node: FlowNode): FlowGraphDiagnostic[] {
 		const resolution = resolveRecipientJid(
 			data as Parameters<typeof resolveRecipientJid>[0],
 			"5511999999999@s.whatsapp.net",
+			// "grupo do gatilho" só existe na execução; na validação é válido.
+			{ _grupo_jid: "120207000000000000@g.us" },
 		);
 		if (!resolution.ok) return issue(resolution.error);
 	}
@@ -1006,6 +1045,24 @@ export function validateFlowGraph(nodes: FlowNode[], edges: FlowEdge[]) {
 		parseTriggerKeywords(triggerData).length === 0
 	) {
 		return "O gatilho do Instagram precisa de pelo menos uma palavra-chave (ou correspondência: qualquer texto)";
+	}
+	if (
+		triggerKind === "group_message" &&
+		triggerData.matchType !== "any" &&
+		parseTriggerKeywords(triggerData).length === 0
+	) {
+		return "O gatilho de mensagem em grupo precisa de pelo menos uma palavra-chave (ou correspondência: qualquer texto)";
+	}
+	if (
+		triggerKind === "group_message" &&
+		triggerData.senderFilter === "numeros" &&
+		!(
+			Array.isArray(triggerData.senderNumbers)
+				? triggerData.senderNumbers
+				: String(triggerData.senderNumbers ?? "").split(/[\n,;]/)
+		).some((item) => String(item).replace(/\D/g, "").length >= 10)
+	) {
+		return "O gatilho de grupo com filtro por números precisa de pelo menos um número válido (com DDI e DDD)";
 	}
 	if (triggerKind === "schedule") {
 		if (!nonEmpty(triggerData.cronExpression)) {
@@ -1397,7 +1454,14 @@ export const flowRouter = router({
 				tenantId: z.string().min(1),
 				description: z.string().optional(),
 				triggerType: z
-					.enum(["keyword", "any_message", "webhook", "schedule", "instagram"])
+					.enum([
+						"keyword",
+						"any_message",
+						"webhook",
+						"schedule",
+						"instagram",
+						"group",
+					])
 					.optional(),
 				triggerConfig: jsonSchema.optional(),
 			}),
@@ -1484,7 +1548,14 @@ export const flowRouter = router({
 				nodes: jsonSchema.optional(),
 				edges: jsonSchema.optional(),
 				triggerType: z
-					.enum(["keyword", "any_message", "webhook", "schedule", "instagram"])
+					.enum([
+						"keyword",
+						"any_message",
+						"webhook",
+						"schedule",
+						"instagram",
+						"group",
+					])
 					.optional(),
 				triggerConfig: jsonSchema.optional(),
 				deviceId: z.string().min(1).nullable().optional(),

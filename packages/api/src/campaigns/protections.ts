@@ -290,6 +290,8 @@ export function campaignRiskWarnings(input: {
 	allowTransactionalSmtp?: boolean;
 	hasCampaignEmailProvider?: boolean;
 	providerIsBaileys?: boolean;
+	/** Campanha para grupos do WhatsApp (só Baileys/QR). */
+	audienceGrupos?: boolean;
 }): string[] {
 	const warnings: string[] = [];
 	if (input.channel === "whatsapp") {
@@ -301,9 +303,18 @@ export function campaignRiskWarnings(input: {
 				"Este dispositivo usa a conexão não oficial (QR). O risco de banimento é maior que na API oficial da Meta; considere um número separado só para campanhas.",
 			);
 		}
-		warnings.push(
-			"Quem responder PARAR sai automaticamente das próximas campanhas (opt-out). Inclua essa instrução no texto.",
-		);
+		if (input.audienceGrupos) {
+			warnings.push(
+				"Campanha em grupos: o número pode ser banido, principalmente na conexão não oficial (QR/Baileys). Envie só para grupos em que você é administrador ou membro legítimo e onde a mensagem é bem-vinda.",
+			);
+			warnings.push(
+				"Grupos só funcionam na conexão por QR (Baileys); a API oficial da Meta não envia para grupos. O ritmo usa intervalo aleatório entre grupos e teto de grupos por dia.",
+			);
+		} else {
+			warnings.push(
+				"Quem responder PARAR sai automaticamente das próximas campanhas (opt-out). Inclua essa instrução no texto.",
+			);
+		}
 	} else {
 		warnings.push(
 			"Campanhas de e-mail devem sair de um subdomínio separado (ex.: envios.seudominio.com) com SPF/DKIM/DMARC, para não queimar a reputação dos e-mails transacionais (recuperação de Pix, convites).",
@@ -319,7 +330,7 @@ export function campaignRiskWarnings(input: {
 			);
 		}
 	}
-	if (!input.onlyPriorRelationship) {
+	if (!input.onlyPriorRelationship && !input.audienceGrupos) {
 		warnings.push(
 			"ATENÇÃO: você desligou o filtro de relação prévia. Enviar para quem nunca conversou/comprou aumenta muito denúncias, bloqueios e risco de banimento/spam.",
 		);

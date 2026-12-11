@@ -25,6 +25,7 @@ import {
 	sql,
 } from "drizzle-orm";
 import { sendEmailWithConfig, sendGenericEmail } from "../email";
+import { enviarMensagemParaGrupo, resolverGruposDoAlvo } from "../grupos/store";
 import { type CampaignEmailSettingRow, sendCampaignEmail } from "./email";
 import {
 	appendWhatsAppOptOutHint,
@@ -62,6 +63,9 @@ function toCampaignRecord(row: typeof campaign.$inferSelect): CampaignRecord {
 		allowTransactionalSmtp: row.allowTransactionalSmtp,
 		scheduledAt: row.scheduledAt,
 		startedAt: row.startedAt,
+		audienceTipo: row.audience?.tipo,
+		messageType: row.messageType,
+		mediaUrl: row.mediaUrl,
 	};
 }
 
@@ -114,6 +118,7 @@ export function createCampaignStore(db: Database): CampaignStore {
 						id: claimed.id,
 						campaignId: claimed.campaignId,
 						contactId: claimed.contactId,
+						groupId: claimed.groupId,
 						channel: claimed.channel,
 						destination: claimed.destination,
 						name: claimed.name,
@@ -183,7 +188,7 @@ export function createCampaignStore(db: Database): CampaignStore {
 				.limit(1);
 			return Boolean(row);
 		},
-		async countSentSince({ tenantId, channel, since }) {
+		async countSentSince({ tenantId, channel, since, somenteGrupos }) {
 			const [row] = await db
 				.select({ total: count() })
 				.from(campaignRecipient)
@@ -192,6 +197,11 @@ export function createCampaignStore(db: Database): CampaignStore {
 					and(
 						eq(campaign.tenantId, tenantId),
 						eq(campaignRecipient.channel, channel),
+						// Teto separado: campanha de grupos conta só grupos;
+						// campanha de contatos/e-mail conta só não-grupos.
+						somenteGrupos
+							? sql`${campaignRecipient.groupId} is not null`
+							: sql`${campaignRecipient.groupId} is null`,
 						or(
 							and(
 								inArray(campaignRecipient.status, ["enviado", "entregue"]),
@@ -412,6 +422,48 @@ export async function resolveCampaignAudience(
 	return { recipients: [...byDestination.values()], withoutDestination };
 }
 
+export type ResolvedGroupRecipient = {
+	groupId: string;
+	destination: string;
+	name: string;
+	isMember: boolean;
+};
+
+/**
+ * Público de grupos da campanha: todos os grupos do dispositivo, por
+ * tag de grupo e/ou seleção manual. Quem o número não é mais membro
+ * entra no relatório como ignorado (não recebe).
+ */
+export async function resolveGroupCampaignAudience(
+	db: Database,
+	input: { deviceId: string; audience: CampaignAudience },
+): Promise<{
+	recipients: ResolvedGroupRecipient[];
+	withoutDestination: number;
+}> {
+	const groups = await resolverGruposDoAlvo(db, input.deviceId, {
+		tipo: input.audience.todosGrupos
+			? "todos"
+			: (input.audience.groupIds?.length ?? 0) > 0 &&
+					(input.audience.groupTagIds?.length ?? 0) > 0
+				? "misto"
+				: (input.audience.groupTagIds?.length ?? 0) > 0
+					? "tags"
+					: "grupos",
+		groupIds: input.audience.groupIds ?? [],
+		tagIds: input.audience.groupTagIds ?? [],
+	});
+	return {
+		recipients: groups.map((group) => ({
+			groupId: group.id,
+			destination: group.jid,
+			name: group.subject,
+			isMember: group.isMember,
+		})),
+		withoutDestination: groups.filter((group) => !group.isMember).length,
+	};
+}
+
 /** Produtos comprados conhecidos via getfy (para o filtro de segmento). */
 export async function listPurchasedProducts(
 	db: Database,
@@ -476,11 +528,49 @@ export function createCampaignSenders(db: Database): CampaignSenders {
 			if (!campaignRow.deviceId) {
 				throw new Error("Campanha de WhatsApp sem dispositivo");
 			}
-			const result = await sendDeviceMessage(
-				campaignRow.deviceId,
-				toPhoneJid(recipient.destination),
-				{ type: "text", text: appendWhatsAppOptOutHint(text) },
-			);
+			const messageType = campaignRow.messageType ?? "texto";
+			if (recipient.groupId) {
+				// Grupo: sem instrução PARAR (opt-out é sair do grupo) e
+				// só Baileys/QR — enviarMensagemParaGrupo barra Meta.
+				return enviarMensagemParaGrupo(db, {
+					deviceId: campaignRow.deviceId,
+					jid: recipient.destination,
+					mensagem: {
+						messageType,
+						body: text,
+						mediaUrl: campaignRow.mediaUrl ?? null,
+					},
+				});
+			}
+			const textoComOptOut = appendWhatsAppOptOutHint(text);
+			const result =
+				messageType === "imagem"
+					? await sendDeviceMessage(
+							campaignRow.deviceId,
+							toPhoneJid(recipient.destination),
+							{
+								type: "image",
+								url: campaignRow.mediaUrl ?? "",
+								caption: textoComOptOut,
+							},
+						)
+					: messageType === "link"
+						? await sendDeviceMessage(
+								campaignRow.deviceId,
+								toPhoneJid(recipient.destination),
+								{
+									type: "link-preview",
+									text: textoComOptOut.includes(campaignRow.mediaUrl ?? "")
+										? textoComOptOut
+										: `${textoComOptOut}\n${campaignRow.mediaUrl ?? ""}`,
+									url: campaignRow.mediaUrl ?? "",
+								},
+							)
+						: await sendDeviceMessage(
+								campaignRow.deviceId,
+								toPhoneJid(recipient.destination),
+								{ type: "text", text: textoComOptOut },
+							);
 			return { providerMessageId: result.messageId ?? null };
 		},
 		async sendEmail({ campaign: campaignRow, recipient, subject, body }) {

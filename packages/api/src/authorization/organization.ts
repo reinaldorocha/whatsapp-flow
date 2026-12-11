@@ -151,3 +151,57 @@ export async function requireOrganizationPermission(
 		message: "Organization permission required",
 	});
 }
+
+/** Todas as chaves de permissão da organização que o usuário tem. */
+export async function getOrganizationPermissionKeys(
+	db: Database,
+	tenantId: string,
+	userId: string,
+): Promise<string[]> {
+	const rows = await db
+		.select({ key: tenantPermission.key })
+		.from(tenantRoleAssignment)
+		.innerJoin(
+			tenantMember,
+			and(
+				eq(tenantMember.tenantId, tenantRoleAssignment.tenantId),
+				eq(tenantMember.userId, tenantRoleAssignment.userId),
+				eq(tenantMember.status, "active"),
+			),
+		)
+		.innerJoin(
+			tenant,
+			and(
+				eq(tenant.id, tenantRoleAssignment.tenantId),
+				eq(tenant.status, "active"),
+			),
+		)
+		.innerJoin(
+			tenantRole,
+			and(
+				eq(tenantRole.id, tenantRoleAssignment.roleId),
+				eq(tenantRole.tenantId, tenantRoleAssignment.tenantId),
+			),
+		)
+		.innerJoin(
+			tenantRolePermission,
+			and(
+				eq(tenantRolePermission.tenantId, tenantRoleAssignment.tenantId),
+				eq(tenantRolePermission.roleId, tenantRole.id),
+			),
+		)
+		.innerJoin(
+			tenantPermission,
+			and(
+				eq(tenantPermission.id, tenantRolePermission.permissionId),
+				eq(tenantPermission.tenantId, tenantRoleAssignment.tenantId),
+			),
+		)
+		.where(
+			and(
+				eq(tenantRoleAssignment.tenantId, tenantId),
+				eq(tenantRoleAssignment.userId, userId),
+			),
+		);
+	return [...new Set(rows.map((row) => row.key))];
+}

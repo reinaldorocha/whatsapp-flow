@@ -1,5 +1,6 @@
 import { relations, sql } from "drizzle-orm";
 import {
+	boolean,
 	index,
 	integer,
 	jsonb,
@@ -12,6 +13,7 @@ import {
 import { user } from "./auth";
 import { channel, chatGroup, contact } from "./contact";
 import { device, flow } from "./device";
+import { groupManualBroadcast } from "./group-broadcast";
 
 export const messageDirectionEnum = pgEnum("message_direction", [
 	"inbound",
@@ -108,6 +110,19 @@ export const inboxMessage = pgTable(
 		flowId: text("flow_id").references(() => flow.id, {
 			onDelete: "set null",
 		}),
+		// Frente B (migração 0012): remetente participante em mensagem de
+		// grupo recebida (nome/telefone/JID de quem escreveu no grupo) e
+		// menções de envio manual/disparo. Nulo nas mensagens antigas e
+		// nas conversas privadas.
+		groupSenderJid: text("group_sender_jid"),
+		groupSenderName: text("group_sender_name"),
+		groupSenderPhone: text("group_sender_phone"),
+		mentionedJids: jsonb("mentioned_jids").$type<string[]>(),
+		mentionAll: boolean("mention_all").default(false).notNull(),
+		groupBroadcastId: text("group_broadcast_id").references(
+			() => groupManualBroadcast.id,
+			{ onDelete: "set null" },
+		),
 		messageType: text("message_type").default("text").notNull(),
 		text: text("text"),
 		providerMessageId: text("provider_message_id"),
@@ -131,6 +146,7 @@ export const inboxMessage = pgTable(
 		),
 		index("inbox_message_createdAt_idx").on(table.createdAt),
 		index("inbox_message_provider_message_idx").on(table.providerMessageId),
+		index("inbox_message_group_broadcast_idx").on(table.groupBroadcastId),
 		uniqueIndex("inbox_message_thread_provider_message_unique_idx")
 			.on(table.threadId, table.providerMessageId)
 			.where(sql`${table.providerMessageId} is not null`),

@@ -223,7 +223,11 @@ function SidebarNav() {
 	const location = useLocation();
 	const organization = useActiveOrganization();
 	const trpc = useTRPC();
-	const permissionsQuery = useQuery(trpc.rbac.me.queryOptions());
+	// Com o tenantId, o servidor inclui as permissões da organização:
+	// o dono vê todos os itens mesmo sem papel no RBAC global.
+	const permissionsQuery = useQuery(
+		trpc.rbac.me.queryOptions({ tenantId: organization.id }),
+	);
 	const permissions = permissionsQuery.data
 		? new Set(permissionsQuery.data.permissions)
 		: null;

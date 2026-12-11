@@ -12,9 +12,11 @@ export type FlowExecuteJobPayload = {
 	contactKey: string;
 	incomingText: string;
 	replyJid?: string;
-	triggerSource: "message" | "schedule" | "webhook";
+	triggerSource: "message" | "schedule" | "webhook" | "group";
 	triggerMessageKey?: WAMessageKey;
 	triggerProviderMessageId?: string;
+	/** Variáveis iniciais (ex.: grupo/participante do gatilho de grupo). */
+	variables?: Record<string, string>;
 };
 
 export type FlowResumeJobPayload = {
@@ -96,6 +98,17 @@ export type CampaignDispatchJobPayload = {
 	campaignId: string;
 };
 
+/** Disparo manual para grupos (frente B). */
+export type GroupBroadcastJobPayload = {
+	broadcastId: string;
+};
+
+export type GroupScheduleDispatchJobPayload = {
+	scheduleId: string;
+	/** Horário marcado da execução (ISO), para idempotência por horário. */
+	scheduledFor: string;
+};
+
 export type JobPayloadByKind = {
 	"webhook.deliver": WebhookDeliverJobPayload;
 	"flow.execute": FlowExecuteJobPayload;
@@ -108,9 +121,15 @@ export type JobPayloadByKind = {
 	"instagram.event": InstagramEventJobPayload;
 	"instagram.publication": InstagramPublicationJobPayload;
 	"campaign.dispatch": CampaignDispatchJobPayload;
+	"group.broadcast": GroupBroadcastJobPayload;
+	"group_schedule.dispatch": GroupScheduleDispatchJobPayload;
 };
 
 export type JobKind = keyof JobPayloadByKind;
+
+export function groupBroadcastJobIdempotencyKey(broadcastId: string) {
+	return `group:broadcast:${broadcastId}`;
+}
 
 export function campaignDispatchJobIdempotencyKey(
 	campaignId: string,
@@ -189,4 +208,11 @@ export function waitTimeoutJobIdempotencyKey(input: {
 	expiresAt: string;
 }) {
 	return `flow:wait-timeout:${input.sessionId}:${input.waitingNodeId}:${input.expiresAt}`;
+}
+
+export function groupScheduleDispatchJobIdempotencyKey(
+	scheduleId: string,
+	scheduledFor: Date,
+) {
+	return `group-schedule:dispatch:${scheduleId}:${scheduledFor.toISOString()}`;
 }

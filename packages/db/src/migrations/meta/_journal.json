@@ -85,6 +85,34 @@
 			"when": 1797022802171,
 			"tag": "0011_caixa_whatsapp_origem",
 			"breakpoints": true
+		},
+		{
+			"idx": 12,
+			"version": "7",
+			"when": 1797030121997,
+			"tag": "0012_grupos_comunidades",
+			"breakpoints": true
+		},
+		{
+			"idx": 13,
+			"version": "7",
+			"when": 1797030122997,
+			"tag": "0013_conversa_grupo_disparo_manual",
+			"breakpoints": true
+		},
+		{
+			"idx": 14,
+			"version": "7",
+			"when": 1797030123997,
+			"tag": "0014_grupos_agendamento_campanha",
+			"breakpoints": true
+		},
+		{
+			"idx": 15,
+			"version": "7",
+			"when": 1797030124997,
+			"tag": "0015_grupos_moderacao_boas_vindas",
+			"breakpoints": true
 		}
 	]
 }

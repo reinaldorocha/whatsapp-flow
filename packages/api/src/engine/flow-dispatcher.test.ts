@@ -29,6 +29,10 @@ mock.module("@whatsapp-flow/whatsapp", () => ({
 		jid?.endsWith("@s.whatsapp.net") ? jid.split("@")[0] : null,
 	sendDeviceMessage: mock(() => Promise.resolve({ provider: "baileys" })),
 	matchesKeywordTrigger: () => true,
+	// Moderação/boas-vindas de grupo (importadas via group-runtime).
+	deleteGroupMessage: mock(() => Promise.resolve()),
+	isOwnNumberGroupAdmin: mock(() => Promise.resolve(null)),
+	removeGroupParticipant: mock(() => Promise.resolve()),
 }));
 
 const { getIncomingMessageDispatchAction, matchesMessageTriggerConfig } =

@@ -10,8 +10,9 @@ import {
 	uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { user } from "./auth";
-import { contact } from "./contact";
+import { chatGroup, contact } from "./contact";
 import { device } from "./device";
+import type { GroupMessageType } from "./group-messaging";
 import { tenant } from "./tenant";
 
 /**
@@ -52,10 +53,17 @@ export type CampaignRecipientStatus =
 
 export type CampaignAudience = {
 	/** lista = contatos escolhidos; tag = quem tem alguma das tags;
-	 * segmento = filtros combinados (tags, origem, produto comprado). */
-	tipo: "lista" | "tag" | "segmento";
+	 * segmento = filtros combinados (tags, origem, produto comprado);
+	 * grupos = grupos do WhatsApp do dispositivo (só Baileys/QR). */
+	tipo: "lista" | "tag" | "segmento" | "grupos";
 	tagIds?: string[];
 	contactIds?: string[];
+	/** Grupos: seleção manual (chat_group.id). */
+	groupIds?: string[];
+	/** Grupos: tags de grupo (group_tag). */
+	groupTagIds?: string[];
+	/** Grupos: todos os grupos do dispositivo. */
+	todosGrupos?: boolean;
 	/** Origem do contato (contact.source), ex.: "getfy", "message". */
 	origens?: string[];
 	/** Produto comprado (getfy, evento pedido_pago) — trecho do nome. */
@@ -87,6 +95,13 @@ export const campaign = pgTable(
 		statusDetail: text("status_detail"),
 		subject: text("subject"),
 		body: text("body").notNull(),
+		/** texto | imagem | link (WhatsApp; e-mail ignora e usa o corpo). */
+		messageType: text("message_type")
+			.$type<GroupMessageType>()
+			.default("texto")
+			.notNull(),
+		/** URL pública https da imagem/link (quando messageType != texto). */
+		mediaUrl: text("media_url"),
 		audience: jsonb("audience").$type<CampaignAudience>().notNull(),
 		/**
 		 * Por padrão só contatos com relação prévia (já conversaram ou
@@ -134,6 +149,10 @@ export const campaignRecipient = pgTable(
 		contactId: text("contact_id").references(() => contact.id, {
 			onDelete: "set null",
 		}),
+		/** Grupo do WhatsApp (campanha de grupos); destination = JID @g.us. */
+		groupId: text("group_id").references(() => chatGroup.id, {
+			onDelete: "set null",
+		}),
 		channel: text("channel").$type<CampaignChannel>().notNull(),
 		/** Telefone (só dígitos, com DDI) ou e-mail normalizado. */
 		destination: text("destination").notNull(),
@@ -164,6 +183,7 @@ export const campaignRecipient = pgTable(
 			table.status,
 		),
 		index("campaign_recipient_contact_idx").on(table.contactId),
+		index("campaign_recipient_group_idx").on(table.groupId),
 		index("campaign_recipient_sent_idx").on(table.sentAt),
 	],
 );
@@ -250,6 +270,10 @@ export const campaignRecipientRelations = relations(
 		contact: one(contact, {
 			fields: [campaignRecipient.contactId],
 			references: [contact.id],
+		}),
+		group: one(chatGroup, {
+			fields: [campaignRecipient.groupId],
+			references: [chatGroup.id],
 		}),
 	}),
 );

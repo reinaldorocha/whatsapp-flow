@@ -76,3 +76,36 @@ confirmando o risco explicitamente.
 - Erro de envio marca o destinatário como “erro” e a campanha segue; não há
   reenvio automático (para não duplicar nem insistir em número inválido).
 - O teto diário usa o calendário local do servidor.
+
+## Campanha para grupos do WhatsApp
+
+No passo **Público**, escolha **Grupos do WhatsApp (só QR/Baileys)**:
+todos os grupos do dispositivo, por **tag de grupo** e/ou **seleção
+manual**. A API oficial da Meta não envia para grupos — dispositivo
+Meta recebe aviso claro e a API recusa. Mensagem de texto, imagem
+(URL pública https + legenda) ou link com prévia, com prévia no
+celular e variável `{{grupo}}`. O ritmo é o mesmo motor: intervalo
+aleatório entre grupos, **teto de grupos por dia** (separado do teto
+de contatos), agendamento, progresso, pausar/retomar/cancelar e
+relatório por grupo (enviado/erro/ignorado). Grupo em que o número
+não é mais membro entra como ignorado. Em grupo não há opt-out por
+PARAR nem filtro de relação prévia: o controle é enviar só para
+grupos em que você é administrador ou membro legítimo — o risco de
+banimento do número (QR/Baileys) é avisado na tela.
+
+## Mensagens programadas para grupos (agendamento recorrente)
+
+Na tela **Grupos**, seção **Mensagens programadas para grupos**:
+agendamento avulso (data/hora) ou recorrente — diário, semanal (dias
+da semana + horário) ou mensal (dia do mês; meses curtos usam o
+último dia) — para um ou vários grupos e/ou tags de grupo, texto,
+imagem (URL) ou link. O **fuso horário é explícito** por agendamento
+(padrão **America/Fortaleza**); a tela mostra a descrição da regra e
+as próximas execuções nesse fuso. Lista com próxima execução,
+pausar/retomar/cancelar/editar e histórico com resultado por grupo
+em cada execução. A execução roda pela fila de jobs
+(`group_schedule.dispatch`, com varredura de segurança a cada
+minuto); se o servidor ficar fora do ar, roda uma vez ao voltar e
+segue a grade (execuções perdidas não se acumulam). Intervalo
+aleatório entre grupos da mesma execução (padrão 10–30s). Só
+Baileys/QR; dispositivo Meta oficial recebe aviso claro.

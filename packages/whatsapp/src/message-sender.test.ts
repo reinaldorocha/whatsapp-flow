@@ -94,3 +94,54 @@ describe("blocos do ZapRei no Baileys (itens 14–16)", () => {
 		]);
 	});
 });
+
+describe("menções em grupo (frente B)", () => {
+	test("texto/imagem com mentions e mentionAll chegam ao sendMessage", async () => {
+		const sendMessage = mock((_jid: string, _content: unknown) =>
+			Promise.resolve({ key: { id: "m1" } }),
+		);
+		const socket = { sendMessage } as never;
+		const groupJid = "120207123456789012@g.us";
+		await sendWhatsAppMessage(socket, groupJid, {
+			type: "text",
+			text: "oi\n@5586999990001",
+			mentions: ["5586999990001@s.whatsapp.net"],
+		});
+		expect(sendMessage).toHaveBeenCalledWith(groupJid, {
+			text: "oi\n@5586999990001",
+			mentions: ["5586999990001@s.whatsapp.net"],
+		});
+		await sendWhatsAppMessage(socket, groupJid, {
+			type: "image",
+			url: "https://e.com/a.jpg",
+			caption: "foto\n@all",
+			mentionAll: true,
+		});
+		expect(sendMessage).toHaveBeenLastCalledWith(groupJid, {
+			image: { url: "https://e.com/a.jpg" },
+			caption: "foto\n@all",
+			mentionAll: true,
+		});
+		// Áudio/documento/figurinha: sem Mentionable no .d.ts do Baileys,
+		// mas o runtime aplica contextInfo (ver message-sender.ts).
+		await sendWhatsAppMessage(socket, groupJid, {
+			type: "sticker",
+			url: "https://e.com/f.webp",
+			mentionAll: true,
+		});
+		expect(sendMessage).toHaveBeenLastCalledWith(groupJid, {
+			sticker: { url: "https://e.com/f.webp" },
+			mentionAll: true,
+		});
+		await sendWhatsAppMessage(socket, groupJid, {
+			type: "audio",
+			url: "https://e.com/a.ogg",
+			mentions: ["5586999990001@s.whatsapp.net"],
+		});
+		expect(sendMessage).toHaveBeenLastCalledWith(groupJid, {
+			audio: { url: "https://e.com/a.ogg" },
+			ptt: undefined,
+			mentions: ["5586999990001@s.whatsapp.net"],
+		});
+	});
+});

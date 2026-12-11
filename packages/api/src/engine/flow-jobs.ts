@@ -80,6 +80,7 @@ export async function processFlowExecuteJob(input: FlowExecuteJobPayload) {
 			triggerSource: input.triggerSource,
 			triggerMessageKey: input.triggerMessageKey,
 			triggerProviderMessageId: input.triggerProviderMessageId,
+			variables: input.variables,
 		},
 	);
 

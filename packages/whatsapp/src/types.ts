@@ -58,7 +58,11 @@ export type DeviceMessageEvent = {
 		identityKey?: string;
 		name?: string;
 		providerContactId?: string;
+		/** Em grupo: remetente é admin/superadmin (metadados do Baileys). */
+		isAdmin?: boolean;
 	};
+	/** Número do próprio dispositivo (anti-loop de gatilho de grupo). */
+	own?: { jid?: string; number?: string; lid?: string };
 	group?: {
 		jid: string;
 		name?: string;
@@ -86,6 +90,26 @@ export interface ConnectionManagerEvents {
 	"device:message-persisted": DeviceMessageEvent & {
 		inboxMessageId: string;
 		threadId: string;
+	};
+	/**
+	 * Entrada/saída/promoção de participante (Baileys
+	 * `group-participants.update`). action: add = entrou, remove = saiu
+	 * ou foi removido, promote/demote/modify = mudança de papel.
+	 */
+	"device:group-participants": {
+		deviceId: string;
+		groupJid: string;
+		groupName?: string;
+		action: "add" | "remove" | "promote" | "demote" | "modify";
+		authorJid?: string;
+		own?: { jid?: string; number?: string; lid?: string };
+		participants: {
+			jid: string;
+			number?: string;
+			lid?: string;
+			name?: string;
+			isAdmin?: boolean;
+		}[];
 	};
 	"device:poll-vote": {
 		deviceId: string;

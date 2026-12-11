@@ -42,6 +42,13 @@ import {
 	processWebhookDeliveryJob,
 	startWebhookDispatcher,
 } from "@whatsapp-flow/api/engine/webhook-dispatcher";
+import { extractGroupSender } from "@whatsapp-flow/api/groups/manual";
+import { processGroupBroadcast } from "@whatsapp-flow/api/groups/service";
+import {
+	processGroupScheduleDispatchJob,
+	sweepDueGroupSchedules,
+} from "@whatsapp-flow/api/grupos/jobs";
+import { sincronizarGruposEComunidadesAoConectar } from "@whatsapp-flow/api/grupos/router-ajuda";
 import {
 	createGuardedInstagramClient,
 	recordInstagramInbound,
@@ -1307,10 +1314,23 @@ connectionManager.on("device:message", async (ev) => {
 				id: crypto.randomUUID(),
 				threadId,
 				direction: "inbound",
+				origin: "contato",
 				messageType: message.type,
 				text: message.text ?? null,
 				providerMessageId: message.providerMessageId ?? null,
 				deliveryStatus: "received",
+				// Frente B: quem escreveu no grupo (participante), para a
+				// conversa do grupo identificar o remetente de cada mensagem.
+				...(chatType === "group"
+					? (() => {
+							const sender = extractGroupSender(ev);
+							return {
+								groupSenderJid: sender.jid,
+								groupSenderName: sender.name,
+								groupSenderPhone: sender.phone,
+							};
+						})()
+					: {}),
 				raw: message.raw,
 			})
 			.onConflictDoNothing()
@@ -1373,6 +1393,13 @@ connectionManager.on("device:groups", async (ev) => {
 		await persistSyncedGroups(ev);
 	} catch (err) {
 		console.error("Failed to persist groups sync", err);
+	}
+	// Comunidades/subgrupos/metadados também ao conectar (só QR/Baileys);
+	// falha isolada: a sincronização manual continua disponível na tela.
+	try {
+		await sincronizarGruposEComunidadesAoConectar(db, ev.deviceId);
+	} catch (err) {
+		console.error("Failed to sync communities on connect", err);
 	}
 });
 
@@ -1477,6 +1504,13 @@ async function startBackgroundServices() {
 				processCampaignDispatchJob(db, job.payload.campaignId).then(
 					() => undefined,
 				),
+			"group.broadcast": async (job) => {
+				await processGroupBroadcast(db, job.payload.broadcastId);
+			},
+			"group_schedule.dispatch": (job) =>
+				processGroupScheduleDispatchJob(db, job.payload.scheduleId).then(
+					() => undefined,
+				),
 		},
 	});
 	void refreshInstagramTokens().catch(() => undefined);
@@ -1500,6 +1534,17 @@ async function startBackgroundServices() {
 	setInterval(
 		() => void sweepPublications().catch(() => undefined),
 		5 * 60 * 1000,
+	).unref?.();
+	// Varredura de segurança dos agendamentos de grupo vencidos (o caminho
+	// normal é o job group_schedule.dispatch enfileirado para o horário;
+	// a chave de idempotência por horário evita execução duplicada).
+	const sweepGroupSchedules = async () => {
+		await sweepDueGroupSchedules(db);
+	};
+	void sweepGroupSchedules().catch(() => undefined);
+	setInterval(
+		() => void sweepGroupSchedules().catch(() => undefined),
+		60 * 1000,
 	).unref?.();
 	await reconnectDevices();
 }

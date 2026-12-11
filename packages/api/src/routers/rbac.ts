@@ -8,10 +8,15 @@ import {
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { writeAuditLog } from "../audit-log";
+import {
+	getActiveOrganizationMembership,
+	getOrganizationPermissionKeys,
+} from "../authorization/organization";
 import { permissionProcedure, protectedProcedure, router } from "../index";
 import {
 	countActiveAdminEquivalentUsers,
 	getEffectivePermissions,
+	menuPermissions,
 	type PermissionKey,
 	permissions,
 	seedRbac,
@@ -105,12 +110,39 @@ async function ensureCanRemoveAdminEquivalent(
 }
 
 export const rbacRouter = router({
-	me: protectedProcedure.query(async ({ ctx }) => {
-		const effective = await getEffectivePermissions(ctx.db, ctx.currentUser);
-		return {
-			permissions: [...effective].sort(),
-		};
-	}),
+	me: protectedProcedure
+		.input(z.object({ tenantId: z.string().min(1).optional() }).optional())
+		.query(async ({ ctx, input }) => {
+			const effective = await getEffectivePermissions(ctx.db, ctx.currentUser);
+			// Menu lateral: o dono da organização vê todos os itens mesmo
+			// sem atribuição no RBAC global; membro só com a permissão
+			// equivalente na organização (ver menuPermissions).
+			let organizationPermissions: string[] = [];
+			let isOrganizationOwner = false;
+			if (input?.tenantId) {
+				const membership = await getActiveOrganizationMembership(
+					ctx.db,
+					input.tenantId,
+					ctx.currentUser.id,
+				);
+				if (membership) {
+					isOrganizationOwner = membership.role === "owner";
+					organizationPermissions = await getOrganizationPermissionKeys(
+						ctx.db,
+						input.tenantId,
+						ctx.currentUser.id,
+					);
+				}
+			}
+			return {
+				permissions: menuPermissions({
+					globalPermissions: effective,
+					organizationPermissions,
+					isOrganizationOwner,
+				}),
+				isOrganizationOwner,
+			};
+		}),
 
 	listPermissions: permissionProcedure("roles.read").query(async () => {
 		return permissions;

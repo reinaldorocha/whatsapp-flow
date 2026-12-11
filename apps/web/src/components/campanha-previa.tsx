@@ -11,6 +11,8 @@ const EXEMPLO: Record<string, string> = {
 	primeiro_nome: "Maria",
 	telefone: "(86) 99999-0000",
 	email: "maria@exemplo.com.br",
+	grupo: "Clientes VIP",
+	nome_grupo: "Clientes VIP",
 };
 
 export function substituirVariaveisExemplo(texto: string): string {
@@ -19,9 +21,10 @@ export function substituirVariaveisExemplo(texto: string): string {
 	});
 }
 
-function corpoWhatsapp(body: string): string {
+function corpoWhatsapp(body: string, semParar = false): string {
 	const texto = substituirVariaveisExemplo(body.trim());
 	if (!texto) return "Sua mensagem aparece aqui…";
+	if (semParar) return texto;
 	// Mesmo critério do servidor: acrescenta a instrução se não houver "PARAR".
 	return /\bparar\b/i.test(texto)
 		? texto
@@ -34,12 +37,19 @@ export function PreviaMensagemCampanha({
 	subject,
 	senderName,
 	fromAddress,
+	paraGrupos = false,
+	messageType = "texto",
+	mediaUrl,
 }: {
 	channel: "whatsapp" | "email";
 	body: string;
 	subject: string;
 	senderName?: string;
 	fromAddress?: string | null;
+	/** Campanha de grupos: sem instrução PARAR na prévia. */
+	paraGrupos?: boolean;
+	messageType?: "texto" | "imagem" | "link";
+	mediaUrl?: string;
 }) {
 	if (channel === "whatsapp") {
 		return (
@@ -59,7 +69,17 @@ export function PreviaMensagemCampanha({
 					<div className="min-h-48 bg-[#ece5dd] p-3 dark:bg-[#0b141a]">
 						<div className="ml-auto w-fit max-w-[90%] rounded-lg rounded-tr-none bg-[#d9fdd3] px-2.5 py-2 shadow-sm dark:bg-[#005c4b]">
 							<p className="whitespace-pre-wrap break-words text-[13px] text-neutral-900 leading-snug dark:text-neutral-50">
-								{corpoWhatsapp(body)}
+								{messageType === "imagem" && mediaUrl ? (
+									<span className="mb-1 block break-all rounded bg-black/5 px-2 py-6 text-center text-[11px] text-neutral-500">
+										Imagem: {mediaUrl}
+									</span>
+								) : null}
+								{corpoWhatsapp(body, paraGrupos)}
+								{messageType === "link" && mediaUrl ? (
+									<span className="mt-1 block break-all text-[11px] text-sky-700 underline">
+										{mediaUrl}
+									</span>
+								) : null}
 							</p>
 							<p className="mt-1 flex items-center justify-end gap-1 text-[10px] text-neutral-500 dark:text-neutral-300">
 								09:41

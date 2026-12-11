@@ -32,8 +32,16 @@ const applicationTables = [
 	"flow_trigger_secret",
 	"getfy_event_flow",
 	"getfy_received_event",
+	"group_manual_broadcast",
+	"group_manual_broadcast_recipient",
+	"group_message_schedule",
+	"group_message_schedule_run",
+	"group_message_schedule_run_target",
+	"group_automation_setting",
+	"group_moderation_log",
 	"group_participant",
 	"group_tag",
+	"grupo_comunidade_meta",
 	"inbox_message",
 	"instagram_account",
 	"instagram_account_settings",
@@ -61,6 +69,9 @@ const applicationTables = [
 	"user_invitation",
 	"user_role_assignment",
 	"verification",
+	"whatsapp_comunidade",
+	"whatsapp_comunidade_participante",
+	"whatsapp_comunidade_subgrupo",
 	"webhook_delivery",
 	"webhook_endpoint",
 ] as const;
@@ -91,6 +102,19 @@ const instagramExtrasMigrationIndex = migrationJournal.entries.findIndex(
 );
 const campaignMigrationIndex = migrationJournal.entries.findIndex(
 	({ tag }) => tag === "0010_campanhas",
+);
+// Migrações da aba Grupos (0012–0015).
+const gruposComunidadesMigrationIndex = migrationJournal.entries.findIndex(
+	({ tag }) => tag === "0012_grupos_comunidades",
+);
+const groupBroadcastMigrationIndex = migrationJournal.entries.findIndex(
+	({ tag }) => tag === "0013_conversa_grupo_disparo_manual",
+);
+const groupMessagingMigrationIndex = migrationJournal.entries.findIndex(
+	({ tag }) => tag === "0014_grupos_agendamento_campanha",
+);
+const groupAutomationMigrationIndex = migrationJournal.entries.findIndex(
+	({ tag }) => tag === "0015_grupos_moderacao_boas_vindas",
 );
 
 if (tenantSharingMigrationIndex === -1) {
@@ -132,6 +156,17 @@ const applicationTableMigrationIndexes: Partial<
 	campaign_email_setting: campaignMigrationIndex,
 	campaign_opt_out: campaignMigrationIndex,
 	campaign_recipient: campaignMigrationIndex,
+	grupo_comunidade_meta: gruposComunidadesMigrationIndex,
+	whatsapp_comunidade: gruposComunidadesMigrationIndex,
+	whatsapp_comunidade_participante: gruposComunidadesMigrationIndex,
+	whatsapp_comunidade_subgrupo: gruposComunidadesMigrationIndex,
+	group_manual_broadcast: groupBroadcastMigrationIndex,
+	group_manual_broadcast_recipient: groupBroadcastMigrationIndex,
+	group_message_schedule: groupMessagingMigrationIndex,
+	group_message_schedule_run: groupMessagingMigrationIndex,
+	group_message_schedule_run_target: groupMessagingMigrationIndex,
+	group_automation_setting: groupAutomationMigrationIndex,
+	group_moderation_log: groupAutomationMigrationIndex,
 };
 
 export type MigrationLedgerEntry = {

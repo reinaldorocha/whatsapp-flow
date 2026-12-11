@@ -161,6 +161,7 @@ type TriggerSource =
 	| "session"
 	| "getfy"
 	| "instagram"
+	| "group"
 	| "reexecucao";
 
 type FlowExecutionEventInput = {
@@ -584,7 +585,7 @@ function resolveNodeRecipient(
 	ctx: ExecutionContext,
 ): { jid: string; descricao: string } | null {
 	const config = node.data as RecipientConfig;
-	const resolution = resolveRecipientJid(config, ctx.replyJid);
+	const resolution = resolveRecipientJid(config, ctx.replyJid, ctx.variables);
 	if (resolution.ok) return resolution;
 	const semTelefone =
 		!ctx.replyJid && (config.recipientType ?? "contato") === "contato";

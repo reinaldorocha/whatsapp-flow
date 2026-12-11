@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { z } from "zod";
 import { useActiveOrganization } from "@/components/active-organization";
 import { PreviaMensagemCampanha } from "@/components/campanha-previa";
 import {
@@ -32,6 +33,7 @@ import { useTRPC } from "@/utils/trpc";
 
 export const Route = createFileRoute("/dashboard/$organizationSlug/campaigns")({
 	component: CampaignsPage,
+	validateSearch: z.object({ publico: z.string().optional() }),
 });
 
 const STATUS_LABELS: Record<string, string> = {
@@ -73,13 +75,15 @@ const VARIAVEIS = [
 ] as const;
 
 type Channel = "whatsapp" | "email";
-type AudienceTipo = "lista" | "tag" | "segmento";
+type AudienceTipo = "lista" | "tag" | "segmento" | "grupos";
+type TipoMensagem = "texto" | "imagem" | "link";
 
 function CampaignsPage() {
 	const organization = useActiveOrganization();
 	const trpc = useTRPC();
 	const queryClient = useQueryClient();
 	const tenantId = organization.id;
+	const search = Route.useSearch();
 
 	const { data: defaults } = useQuery(
 		trpc.campaign.defaults.queryOptions({ tenantId }),
@@ -105,11 +109,18 @@ function CampaignsPage() {
 	const [deviceId, setDeviceId] = useState("");
 	const [subject, setSubject] = useState("");
 	const [body, setBody] = useState("");
-	const [tipo, setTipo] = useState<AudienceTipo>("tag");
+	const [tipo, setTipo] = useState<AudienceTipo>(
+		search.publico === "grupos" ? "grupos" : "tag",
+	);
 	const [tagIds, setTagIds] = useState<string[]>([]);
 	const [contactIds, setContactIds] = useState<string[]>([]);
 	const [buscaContato, setBuscaContato] = useState("");
 	const [origens, setOrigens] = useState<string[]>([]);
+	const [groupIds, setGroupIds] = useState<string[]>([]);
+	const [groupTagIds, setGroupTagIds] = useState<string[]>([]);
+	const [todosGrupos, setTodosGrupos] = useState(false);
+	const [messageType, setMessageType] = useState<TipoMensagem>("texto");
+	const [mediaUrl, setMediaUrl] = useState("");
 	const [produto, setProduto] = useState("");
 	const [onlyPrior, setOnlyPrior] = useState(true);
 	const [confirmNoPrior, setConfirmNoPrior] = useState(false);
@@ -161,8 +172,11 @@ function CampaignsPage() {
 	const audience = useMemo(
 		() => ({
 			tipo,
-			tagIds: tipo === "lista" ? [] : tagIds,
+			tagIds: tipo === "lista" || tipo === "grupos" ? [] : tagIds,
 			contactIds: tipo === "lista" ? contactIds : [],
+			groupIds: tipo === "grupos" && !todosGrupos ? groupIds : [],
+			groupTagIds: tipo === "grupos" && !todosGrupos ? groupTagIds : [],
+			todosGrupos: tipo === "grupos" ? todosGrupos : false,
 			origens:
 				tipo === "segmento"
 					? (origens as (
@@ -175,7 +189,16 @@ function CampaignsPage() {
 					: [],
 			produtoComprado: tipo === "segmento" && produto ? produto : undefined,
 		}),
-		[tipo, tagIds, contactIds, origens, produto],
+		[
+			tipo,
+			tagIds,
+			contactIds,
+			origens,
+			produto,
+			groupIds,
+			groupTagIds,
+			todosGrupos,
+		],
 	);
 
 	// Mudou o público/canal: a prévia anterior não vale mais.
@@ -202,7 +225,18 @@ function CampaignsPage() {
 			passo1.push("Selecione pelo menos uma tag para o público.");
 		if (tipo === "lista" && contactIds.length === 0)
 			passo1.push("Selecione pelo menos um contato para a lista.");
-		if (!onlyPrior && !confirmNoPrior)
+		if (tipo === "grupos" && channel !== "whatsapp")
+			passo1.push("Campanha para grupos é só no WhatsApp (por QR/Baileys).");
+		if (
+			tipo === "grupos" &&
+			!todosGrupos &&
+			groupIds.length === 0 &&
+			groupTagIds.length === 0
+		)
+			passo1.push(
+				"Selecione todos os grupos, grupos específicos ou tags de grupo.",
+			);
+		if (tipo !== "grupos" && !onlyPrior && !confirmNoPrior)
 			passo1.push(
 				"Confirme que entende o risco de enviar para quem não tem relação prévia.",
 			);
@@ -215,6 +249,16 @@ function CampaignsPage() {
 		if (!body.trim()) passo2.push("Escreva a mensagem da campanha.");
 		if (body.trim().length > 4000)
 			passo2.push("A mensagem pode ter no máximo 4000 caracteres.");
+		if (
+			channel === "whatsapp" &&
+			messageType !== "texto" &&
+			!/^https:\/\//i.test(mediaUrl.trim())
+		)
+			passo2.push(
+				messageType === "imagem"
+					? "Informe a URL pública (https) da imagem."
+					: "Informe a URL pública (https) do link.",
+			);
 
 		const passo3: string[] = [];
 		const intervaloMinimo = channel === "whatsapp" ? 10 : 1;
@@ -258,6 +302,11 @@ function CampaignsPage() {
 		tipo,
 		tagIds,
 		contactIds,
+		groupIds,
+		groupTagIds,
+		todosGrupos,
+		messageType,
+		mediaUrl,
 		onlyPrior,
 		confirmNoPrior,
 		subject,
@@ -303,7 +352,7 @@ function CampaignsPage() {
 					channel,
 					deviceId: channel === "whatsapp" ? deviceId || null : null,
 					audience,
-					onlyPriorRelationship: onlyPrior,
+					onlyPriorRelationship: tipo === "grupos" ? false : onlyPrior,
 					allowTransactionalSmtp: allowTransactional,
 				}),
 			);
@@ -384,6 +433,7 @@ function CampaignsPage() {
 
 	const switchChannel = (next: Channel) => {
 		setChannel(next);
+		if (next === "email" && tipo === "grupos") setTipo("tag");
 		const pacing = defaults?.defaults[next];
 		if (pacing) {
 			setIntervalMin(pacing.intervalMinSeconds);
@@ -419,8 +469,11 @@ function CampaignsPage() {
 			deviceId: channel === "whatsapp" ? deviceId || null : null,
 			subject: channel === "email" ? subject : null,
 			body,
+			messageType: channel === "whatsapp" ? messageType : "texto",
+			mediaUrl:
+				channel === "whatsapp" && messageType !== "texto" ? mediaUrl : null,
 			audience,
-			onlyPriorRelationship: onlyPrior,
+			onlyPriorRelationship: tipo === "grupos" ? false : onlyPrior,
 			confirmNoPriorRelationship: confirmNoPrior,
 			intervalMinSeconds: intervalMin,
 			intervalMaxSeconds: intervalMax,
@@ -460,16 +513,33 @@ function CampaignsPage() {
 	const tagsSelecionadas = (options?.tags ?? [])
 		.filter((tagRow) => tagIds.includes(tagRow.id))
 		.map((tagRow) => tagRow.name);
+	const gruposDoDevice = (options?.groups ?? []).filter(
+		(grupo) => grupo.deviceId === deviceId,
+	);
+	const groupTagsDoDevice = (options?.groupTags ?? []).filter((tagRow) =>
+		gruposDoDevice.some((grupo) =>
+			grupo.tags.some((grupoTag) => grupoTag.id === tagRow.id),
+		),
+	);
 	const resumoPublico =
-		tipo === "lista"
-			? `Lista com ${contactIds.length} contato(s) escolhido(s)`
-			: tipo === "tag"
-				? `Tag(s): ${tagsSelecionadas.join(", ") || "nenhuma selecionada"}`
-				: `Segmento — tags: ${tagsSelecionadas.join(", ") || "todas"} · origem: ${
-						ORIGENS.filter((origem) => origens.includes(origem.value))
-							.map((origem) => origem.label)
-							.join(", ") || "todas"
-					}${produto ? ` · comprou: ${produto}` : ""}`;
+		tipo === "grupos"
+			? todosGrupos
+				? `Todos os grupos do dispositivo (${gruposDoDevice.length} sincronizados)`
+				: `Grupos: ${groupIds.length} selecionado(s) · tags de grupo: ${
+						groupTagsDoDevice
+							.filter((tagRow) => groupTagIds.includes(tagRow.id))
+							.map((tagRow) => tagRow.name)
+							.join(", ") || "nenhuma"
+					}`
+			: tipo === "lista"
+				? `Lista com ${contactIds.length} contato(s) escolhido(s)`
+				: tipo === "tag"
+					? `Tag(s): ${tagsSelecionadas.join(", ") || "nenhuma selecionada"}`
+					: `Segmento — tags: ${tagsSelecionadas.join(", ") || "todas"} · origem: ${
+							ORIGENS.filter((origem) => origens.includes(origem.value))
+								.map((origem) => origem.label)
+								.join(", ") || "todas"
+						}${produto ? ` · comprou: ${produto}` : ""}`;
 	const errosDoPasso = errosPorPasso[passo - 1] ?? [];
 	const semProvedorEmail =
 		channel === "email" &&
@@ -480,9 +550,11 @@ function CampaignsPage() {
 	const previaPublico = preview ? (
 		<div className="rounded-md border p-3 text-xs">
 			<strong>Prévia do público:</strong> {preview.enviaveis} enviáveis de{" "}
-			{preview.total} no público ({preview.optOut} em opt-out,{" "}
-			{preview.semDestino} sem {channel === "whatsapp" ? "telefone" : "e-mail"}{" "}
-			válido).
+			{preview.total} no público (
+			{tipo === "grupos"
+				? `${preview.semDestino} grupo(s) em que o número não é mais membro`
+				: `${preview.optOut} em opt-out, ${preview.semDestino} sem ${channel === "whatsapp" ? "telefone" : "e-mail"} válido`}
+			).
 			{preview.avisos.map((aviso) => (
 				<p key={aviso} className="mt-1 text-muted-foreground">
 					{aviso}
@@ -498,9 +570,9 @@ function CampaignsPage() {
 					<Megaphone className="size-5" /> Campanhas
 				</h1>
 				<p className="text-muted-foreground text-sm">
-					Disparo para lista, tag ou segmento no WhatsApp e no e-mail, com
-					intervalo aleatório, teto diário crescente e opt-out respeitado nos
-					dois canais.
+					Disparo para lista, tag, segmento ou grupos no WhatsApp e no e-mail,
+					com intervalo aleatório, teto diário e opt-out respeitado nos
+					contatos.
 				</p>
 			</div>
 
@@ -508,9 +580,11 @@ function CampaignsPage() {
 				<ShieldAlert className="mt-0.5 size-4 shrink-0 text-amber-600" />
 				<div className="flex min-w-0 flex-col gap-1">
 					<strong>Risco de banimento e de spam — leia antes de enviar</strong>
-					{(channel === "whatsapp"
-						? (defaults?.avisosWhatsapp ?? [])
-						: (defaults?.avisosEmail ?? [])
+					{(tipo === "grupos"
+						? (defaults?.avisosGrupos ?? [])
+						: channel === "whatsapp"
+							? (defaults?.avisosWhatsapp ?? [])
+							: (defaults?.avisosEmail ?? [])
 					).map((aviso) => (
 						<span key={aviso}>{aviso}</span>
 					))}
@@ -598,7 +672,11 @@ function CampaignsPage() {
 								<Campo
 									label="Dispositivo que envia"
 									htmlFor="campanha-dispositivo"
-									hint="O público é dos contatos deste dispositivo."
+									hint={
+										tipo === "grupos"
+											? "Grupos só por QR (Baileys); a API oficial da Meta não envia para grupos."
+											: "O público é dos contatos deste dispositivo."
+									}
 								>
 									<Selecao
 										id="campanha-dispositivo"
@@ -635,7 +713,83 @@ function CampaignsPage() {
 										]}
 									/>
 								</Campo>
-								{tipo !== "lista" ? (
+								{tipo === "grupos" ? (
+									<div className="flex min-w-0 flex-col gap-3 text-xs">
+										<CaixaSelecao
+											checked={todosGrupos}
+											onChange={setTodosGrupos}
+										>
+											<strong>Todos os grupos deste dispositivo</strong> (
+											{gruposDoDevice.length} sincronizados)
+										</CaixaSelecao>
+										{!todosGrupos ? (
+											<>
+												{groupTagsDoDevice.length > 0 ? (
+													<div className="flex flex-col gap-1.5">
+														<span className="font-medium">
+															Por tag de grupo
+														</span>
+														<div className="flex flex-wrap gap-2">
+															{groupTagsDoDevice.map((tagRow) => (
+																<CaixaSelecao
+																	key={tagRow.id}
+																	className="items-center rounded-md border px-2 py-1.5"
+																	checked={groupTagIds.includes(tagRow.id)}
+																	onChange={() =>
+																		toggleInList(
+																			groupTagIds,
+																			setGroupTagIds,
+																			tagRow.id,
+																		)
+																	}
+																>
+																	{tagRow.name}
+																</CaixaSelecao>
+															))}
+														</div>
+													</div>
+												) : null}
+												<div className="flex flex-col gap-1.5">
+													<span className="font-medium">
+														Grupos específicos ({groupIds.length} selecionados)
+													</span>
+													<div className="flex max-h-52 flex-col gap-1 overflow-y-auto rounded-md border p-2">
+														{gruposDoDevice.length === 0 ? (
+															<span className="text-muted-foreground">
+																Nenhum grupo sincronizado neste dispositivo —
+																sincronize em Grupos.
+															</span>
+														) : (
+															gruposDoDevice.map((grupo) => (
+																<CaixaSelecao
+																	key={grupo.id}
+																	className="items-center rounded px-1 py-0.5 hover:bg-muted"
+																	checked={groupIds.includes(grupo.id)}
+																	onChange={() =>
+																		toggleInList(
+																			groupIds,
+																			setGroupIds,
+																			grupo.id,
+																		)
+																	}
+																>
+																	{grupo.subject} — {grupo.participantCount}{" "}
+																	membros
+																	{grupo.isMember
+																		? ""
+																		: " (número saiu do grupo)"}
+																	{grupo.tags.length > 0
+																		? ` · ${grupo.tags.map((gt) => gt.name).join(", ")}`
+																		: ""}
+																</CaixaSelecao>
+															))
+														)}
+													</div>
+												</div>
+											</>
+										) : null}
+									</div>
+								) : tipo !== "lista" ? (
 									<div className="flex flex-col gap-1.5 text-xs">
 										<span className="font-medium">
 											Tags{tipo === "segmento" ? " (opcional)" : ""}
@@ -748,34 +902,55 @@ function CampaignsPage() {
 							</div>
 
 							<div className="flex min-w-0 flex-col gap-3">
-								<CaixaSelecao
-									checked={onlyPrior}
-									onChange={(checked) => {
-										setOnlyPrior(checked);
-										if (checked) setConfirmNoPrior(false);
-									}}
-								>
-									<strong>Só contatos com relação prévia (recomendado)</strong>{" "}
-									— já conversaram ou compraram/checkout. Importados e
-									sincronizados da agenda ficam de fora.
-								</CaixaSelecao>
-								{!onlyPrior ? (
-									<CaixaSelecao
-										className="rounded-md border border-destructive/40 bg-destructive/10 p-2"
-										checked={confirmNoPrior}
-										onChange={setConfirmNoPrior}
-									>
-										<AlertTriangle className="mr-1 inline size-3.5" />
-										Entendo que enviar para quem nunca teve relação comigo
-										aumenta muito denúncias, bloqueios e risco de
-										banimento/spam.
-									</CaixaSelecao>
-								) : null}
-								<p className="text-muted-foreground text-xs">
-									Quem pediu opt-out (respondeu PARAR no WhatsApp ou clicou no
-									descadastro do e-mail) sai automaticamente do público, na
-									montagem e de novo na hora do envio.
-								</p>
+								{tipo === "grupos" ? (
+									<div className="flex flex-col gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
+										<strong>Campanha em grupos — risco de banimento</strong>
+										{(defaults?.avisosGrupos ?? []).map((aviso) => (
+											<span key={aviso}>{aviso}</span>
+										))}
+										{deviceSelecionado &&
+										deviceSelecionado.provider !== "baileys" ? (
+											<span className="font-medium text-destructive">
+												Este dispositivo usa a API oficial da Meta, que não
+												envia para grupos. Selecione um dispositivo por QR
+												(Baileys).
+											</span>
+										) : null}
+									</div>
+								) : (
+									<>
+										<CaixaSelecao
+											checked={onlyPrior}
+											onChange={(checked) => {
+												setOnlyPrior(checked);
+												if (checked) setConfirmNoPrior(false);
+											}}
+										>
+											<strong>
+												Só contatos com relação prévia (recomendado)
+											</strong>{" "}
+											— já conversaram ou compraram/checkout. Importados e
+											sincronizados da agenda ficam de fora.
+										</CaixaSelecao>
+										{!onlyPrior ? (
+											<CaixaSelecao
+												className="rounded-md border border-destructive/40 bg-destructive/10 p-2"
+												checked={confirmNoPrior}
+												onChange={setConfirmNoPrior}
+											>
+												<AlertTriangle className="mr-1 inline size-3.5" />
+												Entendo que enviar para quem nunca teve relação comigo
+												aumenta muito denúncias, bloqueios e risco de
+												banimento/spam.
+											</CaixaSelecao>
+										) : null}
+										<p className="text-muted-foreground text-xs">
+											Quem pediu opt-out (respondeu PARAR no WhatsApp ou clicou
+											no descadastro do e-mail) sai automaticamente do público,
+											na montagem e de novo na hora do envio.
+										</p>
+									</>
+								)}
 								<div>
 									<Button
 										size="sm"
@@ -805,10 +980,48 @@ function CampaignsPage() {
 									/>
 								</Campo>
 							) : null}
+							{channel === "whatsapp" ? (
+								<Campo
+									label="Tipo de mensagem"
+									htmlFor="campanha-tipo-mensagem"
+								>
+									<Selecao
+										id="campanha-tipo-mensagem"
+										value={messageType}
+										onChange={(value) => setMessageType(value as TipoMensagem)}
+										options={[
+											{ value: "texto", label: "Texto" },
+											{ value: "imagem", label: "Imagem (URL) + legenda" },
+											{ value: "link", label: "Texto com link (prévia)" },
+										]}
+									/>
+								</Campo>
+							) : null}
+							{channel === "whatsapp" && messageType !== "texto" ? (
+								<Campo
+									label={
+										messageType === "imagem"
+											? "URL pública (https) da imagem"
+											: "URL pública (https) do link"
+									}
+									htmlFor="campanha-media-url"
+								>
+									<Input
+										id="campanha-media-url"
+										value={mediaUrl}
+										placeholder="https://…"
+										onChange={(e) => setMediaUrl(e.target.value)}
+									/>
+								</Campo>
+							) : null}
 							<Campo
-								label="Mensagem"
+								label={
+									messageType === "imagem" && channel === "whatsapp"
+										? "Legenda da imagem"
+										: "Mensagem"
+								}
 								htmlFor="campanha-mensagem"
-								hint={`${body.trim().length}/4000 caracteres. As variáveis são trocadas pelos dados de cada contato.`}
+								hint={`${body.trim().length}/4000 caracteres. ${tipo === "grupos" ? "Use {{grupo}} para o nome do grupo." : "As variáveis são trocadas pelos dados de cada contato."}`}
 							>
 								<Textarea
 									id="campanha-mensagem"
@@ -825,21 +1038,23 @@ function CampaignsPage() {
 							</Campo>
 							<div className="flex flex-wrap items-center gap-1.5 text-xs">
 								<span className="text-muted-foreground">Inserir variável:</span>
-								{VARIAVEIS.map((variavel) => (
-									<Button
-										key={variavel}
-										size="sm"
-										variant="outline"
-										className="h-7 px-2 font-mono text-[11px]"
-										onClick={() =>
-											setBody((atual) =>
-												atual ? `${atual} ${variavel}` : variavel,
-											)
-										}
-									>
-										{variavel}
-									</Button>
-								))}
+								{(tipo === "grupos" ? ["{{grupo}}"] : VARIAVEIS).map(
+									(variavel) => (
+										<Button
+											key={variavel}
+											size="sm"
+											variant="outline"
+											className="h-7 px-2 font-mono text-[11px]"
+											onClick={() =>
+												setBody((atual) =>
+													atual ? `${atual} ${variavel}` : variavel,
+												)
+											}
+										>
+											{variavel}
+										</Button>
+									),
+								)}
 							</div>
 						</div>
 						<PreviaMensagemCampanha
@@ -852,6 +1067,9 @@ function CampaignsPage() {
 									: (remetenteEmail?.fromName ?? undefined)
 							}
 							fromAddress={remetenteEmail?.fromAddress}
+							paraGrupos={tipo === "grupos"}
+							messageType={messageType}
+							mediaUrl={mediaUrl}
 						/>
 					</div>
 				) : null}
@@ -884,7 +1102,14 @@ function CampaignsPage() {
 										onChange={(e) => setIntervalMax(Number(e.target.value))}
 									/>
 								</Campo>
-								<Campo label="Teto no 1º dia" htmlFor="campanha-teto">
+								<Campo
+									label={
+										tipo === "grupos"
+											? "Teto de grupos no 1º dia"
+											: "Teto no 1º dia"
+									}
+									htmlFor="campanha-teto"
+								>
 									<Input
 										id="campanha-teto"
 										type="number"
@@ -972,8 +1197,15 @@ function CampaignsPage() {
 							<div className="rounded-md border p-3 text-xs">
 								<strong>Proteções que valem sempre</strong>
 								<ul className="mt-1 list-disc pl-4 text-muted-foreground">
-									<li>Intervalo aleatório entre mensagens.</li>
-									<li>Teto diário crescente por canal.</li>
+									<li>
+										Intervalo aleatório entre{" "}
+										{tipo === "grupos" ? "grupos" : "mensagens"}.
+									</li>
+									<li>
+										{tipo === "grupos"
+											? "Teto de grupos por dia (separado do teto de contatos)."
+											: "Teto diário crescente por canal."}
+									</li>
 									<li>
 										Opt-out respeitado (
 										{channel === "whatsapp"
@@ -1006,11 +1238,15 @@ function CampaignsPage() {
 								</dd>
 								<dt className="font-medium">Público</dt>
 								<dd className="break-words">{resumoPublico}</dd>
-								<dt className="font-medium">Relação prévia</dt>
+								<dt className="font-medium">
+									{tipo === "grupos" ? "Grupos" : "Relação prévia"}
+								</dt>
 								<dd>
-									{onlyPrior
-										? "Só quem já conversou ou comprou/checkout"
-										: "Desligada (risco confirmado por você)"}
+									{tipo === "grupos"
+										? "Só grupos em que você é administrador ou membro legítimo (risco de banimento assumido)"
+										: onlyPrior
+											? "Só quem já conversou ou comprou/checkout"
+											: "Desligada (risco confirmado por você)"}
 								</dd>
 								{channel === "email" ? (
 									<>
@@ -1085,6 +1321,9 @@ function CampaignsPage() {
 									: (remetenteEmail?.fromName ?? undefined)
 							}
 							fromAddress={remetenteEmail?.fromAddress}
+							paraGrupos={tipo === "grupos"}
+							messageType={messageType}
+							mediaUrl={mediaUrl}
 						/>
 					</div>
 				) : null}
@@ -1163,12 +1402,18 @@ function CampaignsPage() {
 								<Badge variant="outline">
 									{campaignRow.channel === "whatsapp" ? "WhatsApp" : "E-mail"}
 								</Badge>
+								{campaignRow.audience?.tipo === "grupos" ? (
+									<Badge variant="secondary">Grupos</Badge>
+								) : null}
 								<Badge>
 									{STATUS_LABELS[campaignRow.status] ?? campaignRow.status}
 								</Badge>
 								<span className="text-muted-foreground text-xs">
-									{campaignRow.totalDestinatarios} destinatário(s) ·{" "}
-									{campaignRow.progresso}% processado
+									{campaignRow.totalDestinatarios}{" "}
+									{campaignRow.audience?.tipo === "grupos"
+										? "grupo(s)"
+										: "destinatário(s)"}{" "}
+									· {campaignRow.progresso}% processado
 								</span>
 								{campaignRow.scheduledAt ? (
 									<span className="text-muted-foreground text-xs">
@@ -1252,7 +1497,9 @@ function CampaignsPage() {
 								>
 									{reportCampaignId === campaignRow.id
 										? "Fechar relatório"
-										: "Relatório por destinatário"}
+										: campaignRow.audience?.tipo === "grupos"
+											? "Relatório por grupo"
+											: "Relatório por destinatário"}
 								</Button>
 							</div>
 							{reportCampaignId === campaignRow.id ? (

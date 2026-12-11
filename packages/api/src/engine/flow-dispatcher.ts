@@ -3,6 +3,7 @@ import {
 	chatGroup,
 	contact,
 	contactTag,
+	groupParticipant,
 	groupTag,
 } from "@whatsapp-flow/db/schema/contact";
 import { flow, flowSession } from "@whatsapp-flow/db/schema/device";
@@ -12,7 +13,18 @@ import {
 	derivePrivateIdentityKey,
 	matchesKeywordTrigger,
 } from "@whatsapp-flow/whatsapp";
-import { and, eq, gt, isNull, or } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, or } from "drizzle-orm";
+import {
+	groupFlowVariables,
+	isOwnGroupMessage,
+	matchesGroupMessageTrigger,
+	matchesGroupParticipantTrigger,
+	parseGroupTriggerConfig,
+} from "../groups/group-core";
+import {
+	moderateIncomingGroupMessage,
+	welcomeNewGroupParticipants,
+} from "../groups/group-runtime";
 import { matchesCronExpression } from "./cron";
 import { hasFlowDeviceTenantConsistency } from "./flow-executor";
 import { enqueueJob } from "./job-queue";
@@ -85,6 +97,32 @@ export function startFlowDispatcher(): void {
 		const contactNumber = contact.number ?? null;
 
 		try {
+			// Anti-loop: mensagem do próprio número/automação nunca
+			// redispara gatilho (nem retoma sessão).
+			if (
+				isOwnGroupMessage({
+					fromMe: message.messageKey?.fromMe ?? undefined,
+					senderJid: event.sender?.jid ?? contact.jid,
+					senderNumber: event.sender?.number ?? contact.number,
+					senderLid: event.sender?.lid ?? contact.lid,
+					ownJid: event.own?.jid,
+					ownNumber: event.own?.number,
+					ownLid: event.own?.lid,
+				})
+			) {
+				return;
+			}
+			// Moderação de grupo antes dos fluxos: mensagem apagada não
+			// dispara gatilho.
+			if (event.chat?.type === "group") {
+				const apagada = await moderateIncomingGroupMessage(event).catch(
+					(error) => {
+						console.error("Falha na moderação do grupo", { deviceId, error });
+						return false;
+					},
+				);
+				if (apagada) return;
+			}
 			const activeSession = await findActiveSession(deviceId, contactKey);
 			if (activeSession) {
 				if (getIncomingMessageDispatchAction(activeSession) === "resume") {
@@ -146,8 +184,75 @@ export function startFlowDispatcher(): void {
 				senderTagIds,
 			};
 
+			// Admin do remetente: metadados do evento ou, se ausente,
+			// papel sincronizado em group_participant.
+			let senderIsAdmin = event.sender?.isAdmin;
+			if (
+				chatType === "group" &&
+				senderIsAdmin === undefined &&
+				flows.some(
+					(flowRow) =>
+						parseGroupTriggerConfig(flowRow.triggerConfig)?.senderFilter ===
+						"admins",
+				)
+			) {
+				senderIsAdmin = await lookupSenderIsAdmin({
+					deviceId,
+					groupJid: event.chat?.jid ?? event.group?.jid ?? "",
+					senderJids: [sender.jid, sender.lid].filter((jid): jid is string =>
+						Boolean(jid),
+					),
+				});
+			}
+
 			for (const flowRow of flows) {
 				if (!flowRow.deviceId) continue;
+				if (flowRow.triggerType === "group") {
+					const config = parseGroupTriggerConfig(flowRow.triggerConfig);
+					const groupJid = event.chat?.jid ?? event.group?.jid ?? "";
+					if (
+						chatType !== "group" ||
+						!config ||
+						!matchesGroupMessageTrigger(config, {
+							groupJid,
+							text,
+							senderNumber: sender.number,
+							senderIsAdmin,
+						})
+					) {
+						continue;
+					}
+					if (!(await hasFlowDeviceTenantConsistency(flowRow, deviceId))) {
+						continue;
+					}
+					await enqueueJob({
+						kind: "flow.execute",
+						payload: {
+							flowId: flowRow.id,
+							deviceId,
+							contactNumber: sender.number ?? null,
+							contactKey: senderIdentityKey,
+							incomingText: text,
+							// "Cliente da conversa" responde no grupo; p/ DM ao
+							// participante use destinatário número fixo/variável.
+							replyJid: groupJid,
+							triggerSource: "group",
+							triggerMessageKey: message.messageKey,
+							triggerProviderMessageId: message.providerMessageId,
+							variables: groupFlowVariables({
+								groupJid,
+								groupName: event.group?.name,
+								participantName: sender.name,
+								participantNumber: sender.number,
+								participantJid: sender.jid,
+								messageText: text,
+								evento: "mensagem",
+							}),
+						},
+						idempotencyKey: flowMessageIdempotencyKey(event, flowRow.id),
+					});
+					continue;
+				}
 				if (!matchesFlowTrigger(flowRow, text, triggerContext)) continue;
 				if (!(await hasFlowDeviceTenantConsistency(flowRow, deviceId))) {
 					console.warn("Skipped flow dispatch for tenant mismatch", {
@@ -177,6 +282,92 @@ export function startFlowDispatcher(): void {
 			console.error("Failed to dispatch incoming WhatsApp message", {
 				deviceId,
 				contactNumber,
+				error,
+			});
+		}
+	});
+
+	connectionManager.on("device:group-participants", async (event) => {
+		try {
+			// Boas-vindas configuradas por grupo (tela de Grupos).
+			await welcomeNewGroupParticipants(event);
+			if (event.action !== "add" && event.action !== "remove") return;
+			const flows = await db
+				.select()
+				.from(flow)
+				.where(
+					and(
+						eq(flow.deviceId, event.deviceId),
+						eq(flow.status, "active"),
+						eq(flow.triggerType, "group"),
+					),
+				);
+			for (const participant of event.participants) {
+				// O próprio número entrando/saindo não dispara fluxo.
+				if (
+					isOwnGroupMessage({
+						senderJid: participant.jid,
+						senderNumber: participant.number,
+						senderLid: participant.lid,
+						ownJid: event.own?.jid,
+						ownNumber: event.own?.number,
+						ownLid: event.own?.lid,
+					})
+				) {
+					continue;
+				}
+				for (const flowRow of flows) {
+					const config = parseGroupTriggerConfig(flowRow.triggerConfig);
+					if (
+						!config ||
+						!matchesGroupParticipantTrigger(
+							config,
+							event.action,
+							event.groupJid,
+						)
+					) {
+						continue;
+					}
+					if (
+						!(await hasFlowDeviceTenantConsistency(flowRow, event.deviceId))
+					) {
+						continue;
+					}
+					const participantJid = participant.number
+						? `${participant.number}@s.whatsapp.net`
+						: participant.jid;
+					await enqueueJob({
+						kind: "flow.execute",
+						payload: {
+							flowId: flowRow.id,
+							deviceId: event.deviceId,
+							contactNumber: participant.number ?? null,
+							contactKey: derivePrivateIdentityKey({
+								jid: participant.jid,
+								number: participant.number,
+								lid: participant.lid,
+							}),
+							incomingText: "",
+							// "Cliente da conversa" = DM ao participante;
+							// "grupo do gatilho" = mensagem no grupo.
+							replyJid: participantJid,
+							triggerSource: "group",
+							variables: groupFlowVariables({
+								groupJid: event.groupJid,
+								groupName: event.groupName,
+								participantName: participant.name,
+								participantNumber: participant.number,
+								participantJid: participant.jid,
+								evento: event.action === "add" ? "entrada" : "saida",
+							}),
+						},
+					});
+				}
+			}
+		} catch (error) {
+			console.error("Falha ao processar evento de participante do grupo", {
+				deviceId: event.deviceId,
+				groupJid: event.groupJid,
 				error,
 			});
 		}
@@ -427,6 +618,28 @@ async function getIncomingSenderTagIds({
 			and(eq(contact.deviceId, deviceId), eq(contact.identityKey, identityKey)),
 		);
 	return new Set(rows.map((row) => row.tagId));
+}
+
+async function lookupSenderIsAdmin(input: {
+	deviceId: string;
+	groupJid: string;
+	senderJids: string[];
+}): Promise<boolean | undefined> {
+	if (!input.groupJid || input.senderJids.length === 0) return undefined;
+	const rows = await db
+		.select({ role: groupParticipant.role })
+		.from(groupParticipant)
+		.innerJoin(chatGroup, eq(groupParticipant.groupId, chatGroup.id))
+		.where(
+			and(
+				eq(chatGroup.deviceId, input.deviceId),
+				eq(chatGroup.jid, input.groupJid),
+				inArray(groupParticipant.jid, input.senderJids),
+			),
+		)
+		.limit(1);
+	if (!rows[0]) return undefined;
+	return rows[0].role === "admin" || rows[0].role === "superadmin";
 }
 
 function matchesFlowTrigger(

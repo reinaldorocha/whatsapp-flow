@@ -2,6 +2,7 @@ import { protectedProcedure, publicProcedure, router } from "../index";
 import { auditRouter } from "./audit";
 import { campaignRouter } from "./campaign";
 import { channelRouter } from "./channel";
+import { communityRouter } from "./community";
 import { contactRouter } from "./contact";
 import { contactPauseRouter } from "./contact-pause";
 import { deviceRouter } from "./device";
@@ -11,6 +12,8 @@ import { flowSessionRouter } from "./flow-session";
 import { fluxoFerramentasRouter } from "./fluxo-ferramentas";
 import { getfyRouter } from "./getfy";
 import { groupRouter } from "./group";
+import { groupConversationRouter } from "./group-conversation";
+import { groupScheduleRouter } from "./group-schedule";
 import { inboxRouter } from "./inbox";
 import { instagramRouter } from "./instagram";
 import { instagramExtrasRouter } from "./instagram-extras";
@@ -39,6 +42,9 @@ export const appRouter = router({
 	device: deviceRouter,
 	contact: contactRouter,
 	group: groupRouter,
+	community: communityRouter,
+	groupConversation: groupConversationRouter,
+	groupSchedule: groupScheduleRouter,
 	channel: channelRouter,
 	flow: flowRouter,
 	flowLog: flowLogRouter,

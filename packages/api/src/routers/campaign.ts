@@ -7,7 +7,12 @@ import {
 	campaignOptOut,
 	campaignRecipient,
 } from "@whatsapp-flow/db/schema/campaign";
-import { contact, tag } from "@whatsapp-flow/db/schema/contact";
+import {
+	chatGroup,
+	contact,
+	groupTag,
+	tag,
+} from "@whatsapp-flow/db/schema/contact";
 import { device } from "@whatsapp-flow/db/schema/device";
 import { and, asc, count, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -32,7 +37,12 @@ import {
 	recordCampaignOptOut,
 	removeCampaignOptOut,
 	resolveCampaignAudience,
+	resolveGroupCampaignAudience,
 } from "../campaigns/store";
+import {
+	AVISO_META_GRUPOS,
+	validarMensagemGrupo,
+} from "../grupos/mensagem-grupo";
 import { protectedProcedure, router } from "../index";
 
 /**
@@ -44,9 +54,13 @@ import { protectedProcedure, router } from "../index";
  */
 
 const audienceSchema = z.object({
-	tipo: z.enum(["lista", "tag", "segmento"]),
+	tipo: z.enum(["lista", "tag", "segmento", "grupos"]),
 	tagIds: z.array(z.string().min(1)).max(50).optional(),
 	contactIds: z.array(z.string().min(1)).max(5000).optional(),
+	/** Grupos: seleção manual / tags de grupo / todos do dispositivo. */
+	groupIds: z.array(z.string().min(1)).max(1000).optional(),
+	groupTagIds: z.array(z.string().min(1)).max(100).optional(),
+	todosGrupos: z.boolean().optional(),
 	origens: z
 		.array(
 			z.enum(["sync", "manual", "message", "importacao", "getfy", "instagram"]),
@@ -63,6 +77,9 @@ const campaignInputSchema = z.object({
 	deviceId: z.string().min(1).nullable().optional(),
 	subject: z.string().trim().max(200).nullable().optional(),
 	body: z.string().trim().min(1).max(4000),
+	/** texto | imagem | link (WhatsApp). */
+	messageType: z.enum(["texto", "imagem", "link"]).default("texto"),
+	mediaUrl: z.string().trim().max(2000).nullable().optional(),
 	audience: audienceSchema,
 	onlyPriorRelationship: z.boolean().default(true),
 	/** Confirmação explícita ao desligar o filtro de relação prévia. */
@@ -109,7 +126,29 @@ async function validateCampaignInput(
 	const pacingError = validateCampaignPacing(input);
 	if (pacingError)
 		throw new TRPCError({ code: "BAD_REQUEST", message: pacingError });
-	if (!input.onlyPriorRelationship && !input.confirmNoPriorRelationship) {
+	const ehGrupos = input.audience.tipo === "grupos";
+	if (ehGrupos && input.channel !== "whatsapp") {
+		throw new TRPCError({
+			code: "BAD_REQUEST",
+			message: "Campanha para grupos é só no WhatsApp (por QR/Baileys)",
+		});
+	}
+	if (input.channel === "whatsapp") {
+		const erroMensagem = validarMensagemGrupo({
+			messageType: input.messageType,
+			body: input.body,
+			mediaUrl: input.mediaUrl ?? null,
+		});
+		if (erroMensagem)
+			throw new TRPCError({ code: "BAD_REQUEST", message: erroMensagem });
+	}
+	// Relação prévia é filtro de contatos; em grupos o controle é ser
+	// admin/membro legítimo (aviso na tela), então não exige confirmação.
+	if (
+		!ehGrupos &&
+		!input.onlyPriorRelationship &&
+		!input.confirmNoPriorRelationship
+	) {
 		throw new TRPCError({
 			code: "BAD_REQUEST",
 			message:
@@ -160,6 +199,60 @@ async function validateCampaignInput(
 			message: "Dispositivo não encontrado nesta organização",
 		});
 	}
+	if (ehGrupos) {
+		if (deviceRow.provider !== "baileys") {
+			throw new TRPCError({ code: "BAD_REQUEST", message: AVISO_META_GRUPOS });
+		}
+		const groupIds = [...new Set(input.audience.groupIds ?? [])];
+		const groupTagIds = [...new Set(input.audience.groupTagIds ?? [])];
+		if (
+			!input.audience.todosGrupos &&
+			groupIds.length === 0 &&
+			groupTagIds.length === 0
+		) {
+			throw new TRPCError({
+				code: "BAD_REQUEST",
+				message:
+					"Selecione todos os grupos, grupos específicos ou tags de grupo para a campanha",
+			});
+		}
+		if (groupIds.length > 0) {
+			const owned = await db
+				.select({ id: chatGroup.id })
+				.from(chatGroup)
+				.where(
+					and(
+						eq(chatGroup.deviceId, input.deviceId),
+						inArray(chatGroup.id, groupIds),
+					),
+				);
+			if (owned.length !== groupIds.length) {
+				throw new TRPCError({
+					code: "NOT_FOUND",
+					message: "Algum grupo selecionado não pertence a este dispositivo",
+				});
+			}
+		}
+		if (groupTagIds.length > 0) {
+			const owned = await db
+				.selectDistinct({ tagId: groupTag.tagId })
+				.from(groupTag)
+				.innerJoin(chatGroup, eq(groupTag.groupId, chatGroup.id))
+				.where(
+					and(
+						eq(chatGroup.deviceId, input.deviceId),
+						inArray(groupTag.tagId, groupTagIds),
+					),
+				);
+			if (owned.length !== groupTagIds.length) {
+				throw new TRPCError({
+					code: "NOT_FOUND",
+					message:
+						"Alguma tag selecionada não está em grupos deste dispositivo",
+				});
+			}
+		}
+	}
 	return { deviceRow };
 }
 
@@ -192,6 +285,12 @@ export const campaignRouter = router({
 				avisosWhatsapp: campaignRiskWarnings({
 					channel: "whatsapp",
 					onlyPriorRelationship: true,
+				}),
+				avisosGrupos: campaignRiskWarnings({
+					channel: "whatsapp",
+					onlyPriorRelationship: true,
+					audienceGrupos: true,
+					providerIsBaileys: true,
 				}),
 				avisosEmail: campaignRiskWarnings({
 					channel: "email",
@@ -237,6 +336,42 @@ export const campaignRouter = router({
 				.where(eq(tag.userId, ctx.session.user.id))
 				.orderBy(asc(tag.name));
 			const produtos = await listPurchasedProducts(ctx.db, input.tenantId);
+			const groups = await ctx.db
+				.select({
+					id: chatGroup.id,
+					deviceId: chatGroup.deviceId,
+					jid: chatGroup.jid,
+					subject: chatGroup.subject,
+					participantCount: chatGroup.participantCount,
+					isMember: chatGroup.isMember,
+				})
+				.from(chatGroup)
+				.innerJoin(device, eq(chatGroup.deviceId, device.id))
+				.where(eq(device.tenantId, input.tenantId))
+				.orderBy(asc(chatGroup.subject))
+				.limit(1000);
+			const groupTagRows =
+				groups.length === 0
+					? []
+					: await ctx.db
+							.select({ groupId: groupTag.groupId, id: tag.id, name: tag.name })
+							.from(groupTag)
+							.innerJoin(tag, eq(groupTag.tagId, tag.id))
+							.where(
+								inArray(
+									groupTag.groupId,
+									groups.map((row) => row.id),
+								),
+							)
+							.orderBy(asc(tag.name));
+			const tagsByGroup = new Map<string, { id: string; name: string }[]>();
+			const groupTagsMap = new Map<string, { id: string; name: string }>();
+			for (const row of groupTagRows) {
+				const list = tagsByGroup.get(row.groupId) ?? [];
+				list.push({ id: row.id, name: row.name });
+				tagsByGroup.set(row.groupId, list);
+				groupTagsMap.set(row.id, { id: row.id, name: row.name });
+			}
 			const search = input.searchContacts?.trim();
 			const contacts = await ctx.db
 				.select({
@@ -261,7 +396,19 @@ export const campaignRouter = router({
 				)
 				.orderBy(desc(contact.updatedAt))
 				.limit(100);
-			return { devices, tags, produtos, contacts };
+			return {
+				devices,
+				tags,
+				produtos,
+				contacts,
+				groups: groups.map((row) => ({
+					...row,
+					tags: tagsByGroup.get(row.id) ?? [],
+				})),
+				groupTags: [...groupTagsMap.values()].sort((a, b) =>
+					a.name.localeCompare(b.name, "pt-BR"),
+				),
+			};
 		}),
 
 	/** Prévia do público: quantos enviáveis, opt-outs e sem destino. */
@@ -296,6 +443,56 @@ export const campaignRouter = router({
 					.limit(1);
 				providerIsBaileys = deviceRow?.provider === "baileys";
 			}
+			const setting = await getCampaignEmailSetting(ctx.db, input.tenantId);
+			if (input.audience.tipo === "grupos") {
+				if (input.channel !== "whatsapp" || !input.deviceId) {
+					throw new TRPCError({
+						code: "BAD_REQUEST",
+						message:
+							"Campanha para grupos precisa de um dispositivo WhatsApp por QR (Baileys)",
+					});
+				}
+				const [deviceRow] = await ctx.db
+					.select({ provider: device.provider })
+					.from(device)
+					.where(
+						and(
+							eq(device.id, input.deviceId),
+							eq(device.tenantId, input.tenantId),
+						),
+					)
+					.limit(1);
+				if (!deviceRow) {
+					throw new TRPCError({
+						code: "NOT_FOUND",
+						message: "Dispositivo não encontrado nesta organização",
+					});
+				}
+				if (deviceRow.provider !== "baileys") {
+					throw new TRPCError({
+						code: "BAD_REQUEST",
+						message: AVISO_META_GRUPOS,
+					});
+				}
+				const resolvedGroups = await resolveGroupCampaignAudience(ctx.db, {
+					deviceId: input.deviceId,
+					audience: input.audience as CampaignAudience,
+				});
+				return {
+					total: resolvedGroups.recipients.length,
+					enviaveis:
+						resolvedGroups.recipients.length -
+						resolvedGroups.withoutDestination,
+					optOut: 0,
+					semDestino: resolvedGroups.withoutDestination,
+					avisos: campaignRiskWarnings({
+						channel: "whatsapp",
+						onlyPriorRelationship: true,
+						audienceGrupos: true,
+						providerIsBaileys: true,
+					}),
+				};
+			}
 			const resolved = await resolveCampaignAudience(ctx.db, {
 				tenantId: input.tenantId,
 				channel: input.channel,
@@ -303,7 +500,6 @@ export const campaignRouter = router({
 				audience: input.audience as CampaignAudience,
 				onlyPriorRelationship: input.onlyPriorRelationship,
 			});
-			const setting = await getCampaignEmailSetting(ctx.db, input.tenantId);
 			return {
 				...audienceSummary(resolved),
 				avisos: campaignRiskWarnings({
@@ -455,8 +651,16 @@ export const campaignRouter = router({
 				status,
 				subject: input.channel === "email" ? (input.subject ?? null) : null,
 				body: input.body,
+				messageType: input.channel === "whatsapp" ? input.messageType : "texto",
+				mediaUrl:
+					input.channel === "whatsapp" && input.messageType !== "texto"
+						? (input.mediaUrl ?? null)
+						: null,
 				audience: input.audience as CampaignAudience,
-				onlyPriorRelationship: input.onlyPriorRelationship,
+				onlyPriorRelationship:
+					input.audience.tipo === "grupos"
+						? false
+						: input.onlyPriorRelationship,
 				intervalMinSeconds: input.intervalMinSeconds,
 				intervalMaxSeconds: input.intervalMaxSeconds,
 				dailyLimit: input.dailyLimit,
@@ -467,7 +671,45 @@ export const campaignRouter = router({
 			});
 
 			let resumo = { total: 0, enviaveis: 0, optOut: 0, semDestino: 0 };
-			if (input.acao !== "rascunho") {
+			if (input.acao !== "rascunho" && input.audience.tipo === "grupos") {
+				const resolvedGroups = await resolveGroupCampaignAudience(ctx.db, {
+					deviceId: input.deviceId ?? "",
+					audience: input.audience as CampaignAudience,
+				});
+				resumo = {
+					total: resolvedGroups.recipients.length,
+					enviaveis:
+						resolvedGroups.recipients.length -
+						resolvedGroups.withoutDestination,
+					optOut: 0,
+					semDestino: resolvedGroups.withoutDestination,
+				};
+				if (resolvedGroups.recipients.length > 0) {
+					await ctx.db.insert(campaignRecipient).values(
+						resolvedGroups.recipients.map((recipient) => ({
+							id: crypto.randomUUID(),
+							campaignId,
+							contactId: null,
+							groupId: recipient.groupId,
+							channel: "whatsapp" as const,
+							destination: recipient.destination,
+							name: recipient.name,
+							status: recipient.isMember
+								? ("pendente" as const)
+								: ("ignorado" as const),
+							error: recipient.isMember
+								? null
+								: "O número não é mais membro deste grupo",
+						})),
+					);
+				}
+				await enqueueCampaignDispatch(
+					campaignId,
+					input.acao === "agendar" && input.scheduledAt
+						? input.scheduledAt
+						: now,
+				);
+			} else if (input.acao !== "rascunho") {
 				const resolved = await resolveCampaignAudience(ctx.db, {
 					tenantId: input.tenantId,
 					channel: input.channel,
