@@ -21,6 +21,7 @@ import { Route as DashboardOrganizationSlugSettingsRouteImport } from './routes/
 import { Route as DashboardOrganizationSlugRolesRouteImport } from './routes/dashboard.$organizationSlug.roles'
 import { Route as DashboardOrganizationSlugNewslettersRouteImport } from './routes/dashboard.$organizationSlug.newsletters'
 import { Route as DashboardOrganizationSlugLogsRouteImport } from './routes/dashboard.$organizationSlug.logs'
+import { Route as DashboardOrganizationSlugInstagramRouteImport } from './routes/dashboard.$organizationSlug.instagram'
 import { Route as DashboardOrganizationSlugInboxRouteImport } from './routes/dashboard.$organizationSlug.inbox'
 import { Route as DashboardOrganizationSlugGroupsRouteImport } from './routes/dashboard.$organizationSlug.groups'
 import { Route as DashboardOrganizationSlugFlowsRouteImport } from './routes/dashboard.$organizationSlug.flows'
@@ -101,6 +102,12 @@ const DashboardOrganizationSlugLogsRoute =
   DashboardOrganizationSlugLogsRouteImport.update({
     id: '/logs',
     path: '/logs',
+    getParentRoute: () => DashboardOrganizationSlugRoute,
+  } as any)
+const DashboardOrganizationSlugInstagramRoute =
+  DashboardOrganizationSlugInstagramRouteImport.update({
+    id: '/instagram',
+    path: '/instagram',
     getParentRoute: () => DashboardOrganizationSlugRoute,
   } as any)
 const DashboardOrganizationSlugInboxRoute =
@@ -195,6 +202,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/$organizationSlug/flows': typeof DashboardOrganizationSlugFlowsRouteWithChildren
   '/dashboard/$organizationSlug/groups': typeof DashboardOrganizationSlugGroupsRoute
   '/dashboard/$organizationSlug/inbox': typeof DashboardOrganizationSlugInboxRoute
+  '/dashboard/$organizationSlug/instagram': typeof DashboardOrganizationSlugInstagramRoute
   '/dashboard/$organizationSlug/logs': typeof DashboardOrganizationSlugLogsRoute
   '/dashboard/$organizationSlug/newsletters': typeof DashboardOrganizationSlugNewslettersRoute
   '/dashboard/$organizationSlug/roles': typeof DashboardOrganizationSlugRolesRoute
@@ -219,6 +227,7 @@ export interface FileRoutesByTo {
   '/dashboard/$organizationSlug/devices': typeof DashboardOrganizationSlugDevicesRouteWithChildren
   '/dashboard/$organizationSlug/groups': typeof DashboardOrganizationSlugGroupsRoute
   '/dashboard/$organizationSlug/inbox': typeof DashboardOrganizationSlugInboxRoute
+  '/dashboard/$organizationSlug/instagram': typeof DashboardOrganizationSlugInstagramRoute
   '/dashboard/$organizationSlug/logs': typeof DashboardOrganizationSlugLogsRoute
   '/dashboard/$organizationSlug/newsletters': typeof DashboardOrganizationSlugNewslettersRoute
   '/dashboard/$organizationSlug/roles': typeof DashboardOrganizationSlugRolesRoute
@@ -247,6 +256,7 @@ export interface FileRoutesById {
   '/dashboard/$organizationSlug/flows': typeof DashboardOrganizationSlugFlowsRouteWithChildren
   '/dashboard/$organizationSlug/groups': typeof DashboardOrganizationSlugGroupsRoute
   '/dashboard/$organizationSlug/inbox': typeof DashboardOrganizationSlugInboxRoute
+  '/dashboard/$organizationSlug/instagram': typeof DashboardOrganizationSlugInstagramRoute
   '/dashboard/$organizationSlug/logs': typeof DashboardOrganizationSlugLogsRoute
   '/dashboard/$organizationSlug/newsletters': typeof DashboardOrganizationSlugNewslettersRoute
   '/dashboard/$organizationSlug/roles': typeof DashboardOrganizationSlugRolesRoute
@@ -276,6 +286,7 @@ export interface FileRouteTypes {
     | '/dashboard/$organizationSlug/flows'
     | '/dashboard/$organizationSlug/groups'
     | '/dashboard/$organizationSlug/inbox'
+    | '/dashboard/$organizationSlug/instagram'
     | '/dashboard/$organizationSlug/logs'
     | '/dashboard/$organizationSlug/newsletters'
     | '/dashboard/$organizationSlug/roles'
@@ -300,6 +311,7 @@ export interface FileRouteTypes {
     | '/dashboard/$organizationSlug/devices'
     | '/dashboard/$organizationSlug/groups'
     | '/dashboard/$organizationSlug/inbox'
+    | '/dashboard/$organizationSlug/instagram'
     | '/dashboard/$organizationSlug/logs'
     | '/dashboard/$organizationSlug/newsletters'
     | '/dashboard/$organizationSlug/roles'
@@ -327,6 +339,7 @@ export interface FileRouteTypes {
     | '/dashboard/$organizationSlug/flows'
     | '/dashboard/$organizationSlug/groups'
     | '/dashboard/$organizationSlug/inbox'
+    | '/dashboard/$organizationSlug/instagram'
     | '/dashboard/$organizationSlug/logs'
     | '/dashboard/$organizationSlug/newsletters'
     | '/dashboard/$organizationSlug/roles'
@@ -432,6 +445,13 @@ declare module '@tanstack/react-router' {
       path: '/logs'
       fullPath: '/dashboard/$organizationSlug/logs'
       preLoaderRoute: typeof DashboardOrganizationSlugLogsRouteImport
+      parentRoute: typeof DashboardOrganizationSlugRoute
+    }
+    '/dashboard/$organizationSlug/instagram': {
+      id: '/dashboard/$organizationSlug/instagram'
+      path: '/instagram'
+      fullPath: '/dashboard/$organizationSlug/instagram'
+      preLoaderRoute: typeof DashboardOrganizationSlugInstagramRouteImport
       parentRoute: typeof DashboardOrganizationSlugRoute
     }
     '/dashboard/$organizationSlug/inbox': {
@@ -590,6 +610,7 @@ interface DashboardOrganizationSlugRouteChildren {
   DashboardOrganizationSlugFlowsRoute: typeof DashboardOrganizationSlugFlowsRouteWithChildren
   DashboardOrganizationSlugGroupsRoute: typeof DashboardOrganizationSlugGroupsRoute
   DashboardOrganizationSlugInboxRoute: typeof DashboardOrganizationSlugInboxRoute
+  DashboardOrganizationSlugInstagramRoute: typeof DashboardOrganizationSlugInstagramRoute
   DashboardOrganizationSlugLogsRoute: typeof DashboardOrganizationSlugLogsRoute
   DashboardOrganizationSlugNewslettersRoute: typeof DashboardOrganizationSlugNewslettersRoute
   DashboardOrganizationSlugRolesRoute: typeof DashboardOrganizationSlugRolesRoute
@@ -612,6 +633,8 @@ const DashboardOrganizationSlugRouteChildren: DashboardOrganizationSlugRouteChil
       DashboardOrganizationSlugFlowsRouteWithChildren,
     DashboardOrganizationSlugGroupsRoute: DashboardOrganizationSlugGroupsRoute,
     DashboardOrganizationSlugInboxRoute: DashboardOrganizationSlugInboxRoute,
+    DashboardOrganizationSlugInstagramRoute:
+      DashboardOrganizationSlugInstagramRoute,
     DashboardOrganizationSlugLogsRoute: DashboardOrganizationSlugLogsRoute,
     DashboardOrganizationSlugNewslettersRoute:
       DashboardOrganizationSlugNewslettersRoute,

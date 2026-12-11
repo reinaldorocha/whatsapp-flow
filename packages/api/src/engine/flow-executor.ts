@@ -14,6 +14,7 @@ import {
 	flowSession,
 } from "@whatsapp-flow/db/schema/device";
 import { inboxMessage, inboxThread } from "@whatsapp-flow/db/schema/inbox";
+import { instagramAccount } from "@whatsapp-flow/db/schema/instagram";
 import type {
 	IncomingReplyDescriptor,
 	OutgoingMessage,
@@ -28,7 +29,25 @@ import {
 	sendDeviceMessage,
 } from "@whatsapp-flow/whatsapp";
 import { and, eq, inArray, isNull } from "drizzle-orm";
+import { sendGenericEmail } from "../email";
+import {
+	executeInstagramNode,
+	type InstagramExecutionContext,
+	isInstagramNodeType,
+} from "../instagram/node-actions";
+import {
+	createInstagramClientFromEnv,
+	decryptInstagramToken,
+} from "../instagram/service";
 import { incrementCounter } from "../observability/metrics";
+import {
+	applyAddTag,
+	applyRemoveTag,
+	createTagStore,
+	evaluateTagCondition,
+	executeSendEmailNode,
+	type FlowContactRef,
+} from "./flow-node-actions";
 import {
 	getFlowNodeSecret,
 	WEBHOOK_AUTH_SECRET_KEY,
@@ -101,6 +120,11 @@ type ExecutionContext = TemplateContext & {
 	triggerProviderMessageId?: string;
 	interactiveSendResult?: SendResult;
 	interactiveOptions?: InteractiveOption[];
+	/** Saída (true/false) já avaliada dos blocos de condição, por nodeId. */
+	branchByNodeId?: Map<string, "true" | "false">;
+	/** Contexto do canal Instagram (fluxo disparado por comentário/DM). */
+	instagram?: InstagramExecutionContext | null;
+	instagramAccessToken?: string | null;
 };
 
 type ExecutionStatus = "running" | "waiting" | "completed" | "failed";
@@ -110,7 +134,13 @@ type FlowSessionStatus =
 	| "completed"
 	| "expired"
 	| "failed";
-type TriggerSource = "message" | "schedule" | "webhook" | "session";
+type TriggerSource =
+	| "message"
+	| "schedule"
+	| "webhook"
+	| "session"
+	| "getfy"
+	| "instagram";
 
 type FlowExecutionEventInput = {
 	executionLogId: string;
@@ -131,6 +161,8 @@ type ExecutionOptions = {
 	triggerSource?: TriggerSource;
 	triggerMessageKey?: import("baileys").WAMessageKey;
 	triggerProviderMessageId?: string;
+	/** Variáveis iniciais do fluxo (ex.: dados do pedido do Getfy). */
+	variables?: Record<string, string>;
 };
 
 type ExecutionResult = {
@@ -482,12 +514,101 @@ export function buildPollMessage(
 	};
 }
 
+function flowContactRef(ctx: ExecutionContext): FlowContactRef {
+	return {
+		deviceId: ctx.deviceId,
+		contactKey: ctx.contactKey,
+		contactNumber: ctx.contactNumber,
+		replyJid: ctx.replyJid,
+	};
+}
+
+/** Reconstrói o contexto Instagram a partir das variáveis do fluxo. */
+export function instagramContextFromVariables(
+	variables: Record<string, string>,
+): InstagramExecutionContext | null {
+	const accountId = variables._ig_account_id;
+	const igUserId = variables._ig_user_id;
+	const igsid = variables._ig_igsid;
+	if (!accountId || !igUserId || !igsid) return null;
+	return {
+		accountId,
+		igUserId,
+		igsid,
+		commentId: variables._ig_comment_id || null,
+		privateReplyUsed: variables._ig_private_reply_used === "1",
+	};
+}
+
+const WHATSAPP_ONLY_NODE_TYPES = new Set([
+	"send-text",
+	"send-template",
+	"send-image",
+	"send-video",
+	"send-audio",
+	"send-document",
+	"send-location",
+	"send-reaction",
+	"send-button",
+	"send-list",
+	"send-quick-reply",
+	"send-poll",
+	"forward",
+]);
+
 async function executeNode(node: FlowNode, ctx: ExecutionContext) {
 	const type = node.type;
 	const data = node.data;
 	const jid = ctx.replyJid;
 
 	try {
+		if (ctx.instagram && WHATSAPP_ONLY_NODE_TYPES.has(type)) {
+			ctx.nodeResults.push({
+				nodeId: node.id,
+				status: "error",
+				error:
+					"Este bloco é do WhatsApp e não funciona em fluxo do Instagram; use os blocos do Instagram",
+			});
+			return false;
+		}
+		if (isInstagramNodeType(type)) {
+			if (ctx.instagram && ctx.instagramAccessToken === undefined) {
+				const [account] = await db
+					.select({
+						accessTokenEncrypted: instagramAccount.accessTokenEncrypted,
+						isActive: instagramAccount.isActive,
+					})
+					.from(instagramAccount)
+					.where(eq(instagramAccount.id, ctx.instagram.accountId))
+					.limit(1);
+				ctx.instagramAccessToken = account?.isActive
+					? decryptInstagramToken(account)
+					: null;
+			}
+			const result = await executeInstagramNode({
+				type,
+				data,
+				context: ctx.instagram ?? null,
+				accessToken: ctx.instagramAccessToken ?? null,
+				client: createInstagramClientFromEnv(),
+				render: (text) => resolveTemplate(text, ctx),
+			});
+			if (result.usedPrivateReply && ctx.instagram) {
+				ctx.instagram.privateReplyUsed = true;
+				ctx.variables._ig_private_reply_used = "1";
+			}
+			if (result.branch) {
+				ctx.branchByNodeId ??= new Map();
+				ctx.branchByNodeId.set(node.id, result.branch);
+			}
+			ctx.nodeResults.push({
+				nodeId: node.id,
+				status: result.ok ? "success" : "error",
+				output: result.output,
+				error: result.error,
+			});
+			return result.ok;
+		}
 		switch (type) {
 			case "send-text": {
 				const text = resolveTemplate(String(data.text ?? ""), ctx);
@@ -856,6 +977,55 @@ async function executeNode(node: FlowNode, ctx: ExecutionContext) {
 					});
 				}
 				return !!targetJid;
+			}
+			case "add-tag":
+			case "remove-tag": {
+				const store = createTagStore(db);
+				const tagName = resolveTemplate(String(data.tagName ?? ""), ctx);
+				const result =
+					type === "add-tag"
+						? await applyAddTag(store, flowContactRef(ctx), tagName)
+						: await applyRemoveTag(store, flowContactRef(ctx), tagName);
+				ctx.nodeResults.push({
+					nodeId: node.id,
+					status: result.ok ? "success" : "error",
+					output: result.output,
+					error: result.error,
+				});
+				return result.ok;
+			}
+			case "tag-condition": {
+				// Lê o banco agora, na hora da execução (inclusive após delay).
+				const tagName = resolveTemplate(String(data.tagName ?? ""), ctx);
+				const hasTag = await evaluateTagCondition(
+					createTagStore(db),
+					flowContactRef(ctx),
+					tagName,
+				);
+				const branch = hasTag ? "true" : "false";
+				ctx.branchByNodeId ??= new Map();
+				ctx.branchByNodeId.set(node.id, branch);
+				ctx.nodeResults.push({
+					nodeId: node.id,
+					status: "success",
+					output: `tag:${tagName.trim()}=${branch}`,
+				});
+				return true;
+			}
+			case "send-email": {
+				const result = await executeSendEmailNode({
+					data,
+					variables: ctx.variables,
+					render: (text) => resolveTemplate(text, ctx),
+					send: (message) => sendGenericEmail(message, { db }),
+				});
+				ctx.nodeResults.push({
+					nodeId: node.id,
+					status: result.ok ? "success" : "error",
+					output: result.output,
+					error: result.error,
+				});
+				return result.ok;
 			}
 			case "end":
 			case "condition":
@@ -1610,6 +1780,17 @@ async function runFlowNodes({
 			)
 				? "true"
 				: "false";
+			for (const node of getNextNodes(item.node.id, adjacency, nodes, branch)) {
+				queue.push({ node });
+			}
+			continue;
+		}
+
+		if (
+			item.node.type === "tag-condition" ||
+			item.node.type === "ig-follower-condition"
+		) {
+			const branch = ctx.branchByNodeId?.get(item.node.id) ?? "false";
 			for (const node of getNextNodes(item.node.id, adjacency, nodes, branch)) {
 				queue.push({ node });
 			}
@@ -2393,6 +2574,7 @@ async function resumeFlowSession(
 		logId: session.executionLogId,
 		variables,
 		nodeResults,
+		instagram: instagramContextFromVariables(variables),
 		claimJobId: session.claimJobId,
 		triggerMessageKey: triggerRef?.messageKey,
 		triggerProviderMessageId: triggerRef?.providerMessageId,
@@ -2618,6 +2800,7 @@ export async function continueFlowExecution(
 		logId: input.executionLogId,
 		variables,
 		nodeResults,
+		instagram: instagramContextFromVariables(variables),
 		claimJobId: session?.claimJobId,
 		triggerMessageKey: input.triggerMessageKey,
 		triggerProviderMessageId: input.triggerProviderMessageId,
@@ -2792,8 +2975,9 @@ export async function executeFlow(
 		incomingText,
 		deviceId: flowRow.deviceId,
 		logId,
-		variables: {},
+		variables: { ...(options.variables ?? {}) },
 		nodeResults: [],
+		instagram: instagramContextFromVariables(options.variables ?? {}),
 		triggerMessageKey: options.triggerMessageKey,
 		triggerProviderMessageId: options.triggerProviderMessageId,
 	};

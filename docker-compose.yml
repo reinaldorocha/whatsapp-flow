@@ -1,33 +1,66 @@
-name: whatsapp-flow
+# CRM único — Docker Compose de produção (um comando sobe tudo).
+#
+#   cp .env.example .env   # edite os segredos e o domínio
+#   docker compose up -d --build
+#
+# Serviços:
+#   postgres  PostgreSQL 17 NOVO e separado (volume próprio postgres_data).
+#             Não usa o Postgres que já roda na VPS e não conflita com ele:
+#             por padrão escuta só em 127.0.0.1:5433 da máquina.
+#   migrate   one-off: aplica as migrações e sai (o servidor só sobe depois
+#             que ele termina com sucesso).
+#   server    API (Hono/tRPC, WhatsApp, webhooks Getfy/Instagram) — porta
+#             interna 3000, publicada em 127.0.0.1:${SERVER_PORT:-3000}.
+#   web       painel (React) — porta interna 3001, publicada em
+#             127.0.0.1:${WEB_PORT:-3001}.
+#
+# As portas ficam só no localhost de propósito: quem expõe para a internet
+# é o proxy reverso com HTTPS (Caddy/Nginx/Traefik — exemplos no
+# README-INSTALACAO.md). Nenhum segredo fica neste arquivo: tudo vem do .env.
+
+name: crm-unico
+
+# Variáveis comuns do servidor e da migração. O DATABASE_URL é montado aqui
+# a partir de POSTGRES_* para nunca dessincronizar da senha do container.
+x-ambiente-servidor: &ambiente-servidor
+  NODE_ENV: production
+  PORT: "3000"
+  LOCAL_UPLOAD_DIR: /app/uploads
+  DATABASE_URL: postgresql://${POSTGRES_USER:-crm}:${POSTGRES_PASSWORD:?Defina_POSTGRES_PASSWORD_no_arquivo_.env}@postgres:5432/${POSTGRES_DB:-crm_unico}
+  AUTH_SECRET: ${AUTH_SECRET:?Defina_AUTH_SECRET_no_arquivo_.env}
+  SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:?Defina_SETTINGS_ENCRYPTION_KEY_no_arquivo_.env}
 
 services:
   postgres:
     image: postgres:17-alpine
-    profiles:
-      - local-db
     environment:
-      POSTGRES_DB: whatsapp-flow
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: password
+      POSTGRES_DB: ${POSTGRES_DB:-crm_unico}
+      POSTGRES_USER: ${POSTGRES_USER:-crm}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina_POSTGRES_PASSWORD_no_arquivo_.env}
     ports:
-      - "5432:5432"
+      # Só localhost e porta 5433 por padrão: não briga com outro Postgres
+      # que já exista na VPS. Para nem publicar, apague este bloco.
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d whatsapp-flow"]
-      interval: 10s
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 12
+      start_period: 10s
     restart: unless-stopped
 
   migrate:
     build:
       context: .
       target: migrate
-    profiles:
-      - tools
     env_file:
-      - .env.docker
+      - .env
+    environment: *ambiente-servidor
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: "no"
 
   server:
@@ -35,20 +68,22 @@ services:
       context: .
       target: server
     env_file:
-      - .env.docker
-    environment:
-      NODE_ENV: production
-      PORT: ${SERVER_PORT:-3000}
-      LOCAL_UPLOAD_DIR: /app/uploads
+      - .env
+    environment: *ambiente-servidor
     ports:
-      - "${SERVER_PORT:-3000}:${SERVER_PORT:-3000}"
+      - "127.0.0.1:${SERVER_PORT:-3000}:3000"
     volumes:
       - uploads_data:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test:
         [
           "CMD-SHELL",
-          "bun -e \"fetch('http://127.0.0.1:${SERVER_PORT:-3000}/').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\"",
+          "bun -e \"fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\"",
         ]
       interval: 10s
       timeout: 5s
@@ -61,13 +96,16 @@ services:
       context: .
       target: web
       args:
+        # Embutido no build do painel: se mudar o domínio, rebuild é obrigatório.
         VITE_SERVER_URL: ${VITE_SERVER_URL:-http://localhost:3000}
+        VITE_META_APP_ID: ${VITE_META_APP_ID:-}
+        VITE_META_EMBEDDED_SIGNUP_CONFIG_ID: ${VITE_META_EMBEDDED_SIGNUP_CONFIG_ID:-}
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0
-      PORT: ${WEB_PORT:-3001}
+      PORT: "3001"
     ports:
-      - "${WEB_PORT:-3001}:${WEB_PORT:-3001}"
+      - "127.0.0.1:${WEB_PORT:-3001}:3001"
     depends_on:
       server:
         condition: service_healthy
@@ -75,7 +113,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "node -e \"fetch('http://127.0.0.1:${WEB_PORT:-3001}/healthz').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\"",
+          "node -e \"fetch('http://127.0.0.1:3001/healthz').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\"",
         ]
       interval: 10s
       timeout: 5s

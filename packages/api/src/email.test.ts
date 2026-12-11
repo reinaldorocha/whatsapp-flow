@@ -15,7 +15,7 @@ process.env.SMTP_USER = "env-user";
 process.env.SMTP_PASSWORD = "env-password";
 process.env.SMTP_FROM = "Env Sender <env@example.com>";
 
-const { resolveSmtpConfig } = await import("./email");
+const { resolveSmtpConfig, sendGenericEmail } = await import("./email");
 
 type SmtpRow = {
 	id: string;
@@ -103,5 +103,52 @@ describe("resolveSmtpConfig", () => {
 		if (!result.ok) throw new Error(result.error);
 		expect(result.config.source).toBe("environment");
 		expect(result.config.host).toBe("smtp.env.example.com");
+	});
+});
+
+describe("sendGenericEmail", () => {
+	test("envia pelo transporte SMTP (mock) com from/to/subject/text", async () => {
+		const sent: unknown[] = [];
+		const result = await sendGenericEmail(
+			{ to: "cliente@exemplo.com", subject: "Assunto", text: "Corpo" },
+			{
+				transportFactory: (config) => {
+					expect(config.host).toBe("smtp.env.example.com");
+					return {
+						sendMail: async (message) => {
+							sent.push(message);
+						},
+					};
+				},
+			},
+		);
+		expect(result).toEqual({ sent: true, source: "environment" });
+		expect(sent).toEqual([
+			{
+				from: "Env Sender <env@example.com>",
+				to: "cliente@exemplo.com",
+				subject: "Assunto",
+				text: "Corpo",
+				html: undefined,
+			},
+		]);
+	});
+
+	test("falha do transporte retorna sent=false sem lançar", async () => {
+		const result = await sendGenericEmail(
+			{ to: "cliente@exemplo.com", subject: "Assunto", text: "Corpo" },
+			{
+				transportFactory: () => ({
+					sendMail: async () => {
+						throw new Error("connection refused");
+					},
+				}),
+			},
+		);
+		expect(result).toEqual({
+			sent: false,
+			source: "environment",
+			error: "connection refused",
+		});
 	});
 });

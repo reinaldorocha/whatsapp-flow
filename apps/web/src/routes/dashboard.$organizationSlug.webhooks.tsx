@@ -32,6 +32,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useActiveOrganization } from "@/components/active-organization";
 import { DataTable } from "@/components/data-table";
+import { IntegracaoGetfy } from "@/components/integracao-getfy";
 import { useTRPC } from "@/utils/trpc";
 
 export const Route = createFileRoute("/dashboard/$organizationSlug/webhooks")({
@@ -401,10 +402,10 @@ function WebhooksPage() {
 		<div className="flex flex-col gap-4 p-4">
 			<div className="flex items-center justify-between">
 				<div>
-					<h1 className="font-semibold text-base">Outbound Webhooks</h1>
+					<h1 className="font-semibold text-base">Webhooks</h1>
 					<p className="text-muted-foreground text-xs">
-						{webhooks.length} endpoints · Send WhatsApp and flow events directly
-						to your backend
+						{webhooks.length} endpoints de saída · eventos do WhatsApp e dos
+						fluxos para o seu servidor
 					</p>
 				</div>
 				<Dialog
@@ -639,6 +640,8 @@ function WebhooksPage() {
 					</DialogContent>
 				</Dialog>
 			</div>
+
+			<IntegracaoGetfy tenantId={organization.id} flows={flows} />
 
 			{webhooks.length === 0 ? (
 				<div className="flex flex-col items-center gap-3 rounded-lg border border-dashed bg-muted/10 py-16 text-muted-foreground">

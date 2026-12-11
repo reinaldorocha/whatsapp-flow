@@ -23,12 +23,34 @@ type ResolveSmtpResult =
 	| { ok: true; config: ResolvedSmtpConfig }
 	| { ok: false; source: SmtpSource | null; error: string };
 
-type EmailMessage = {
+export type EmailMessage = {
 	to: string;
 	subject: string;
 	text: string;
 	html?: string;
 };
+
+export type SendEmailResult =
+	| { sent: true; source: SmtpSource }
+	| { sent: false; source: SmtpSource | null; error: string };
+
+/** Transporte mínimo compatível com o nodemailer (injetável nos testes). */
+export type EmailTransport = {
+	sendMail: (message: {
+		from: string;
+		to: string;
+		subject: string;
+		text: string;
+		html?: string;
+	}) => Promise<unknown>;
+};
+
+export type EmailTransportFactory = (config: {
+	host: string;
+	port: number;
+	secure: boolean;
+	auth?: { user: string; pass: string };
+}) => EmailTransport | Promise<EmailTransport>;
 
 type InviteEmailInput = {
 	to: string;
@@ -40,6 +62,10 @@ type InviteEmailInput = {
 
 type EmailOptions = {
 	db?: ReturnType<typeof createDb>;
+	/** Apenas para testes: substitui a criação do transporte SMTP. */
+	transportFactory?: EmailTransportFactory;
+	/** Nome do evento de log em caso de falha. */
+	logEvent?: string;
 };
 
 function smtpEnv() {
@@ -241,16 +267,19 @@ ${appUrl}`;
 async function sendEmailWithSmtpConfig(
 	config: ResolvedSmtpConfig,
 	message: EmailMessage,
+	transportFactory?: EmailTransportFactory,
 ) {
-	const nodemailer = await import("nodemailer");
-	const transport = nodemailer.createTransport({
+	const transportConfig = {
 		host: config.host,
 		port: config.port,
 		secure: config.secure,
 		auth: config.user
 			? { user: config.user, pass: config.password ?? "" }
 			: undefined,
-	});
+	};
+	const transport = transportFactory
+		? await transportFactory(transportConfig)
+		: (await import("nodemailer")).createTransport(transportConfig);
 
 	await transport.sendMail({
 		from: config.fromAddress,
@@ -261,10 +290,15 @@ async function sendEmailWithSmtpConfig(
 	});
 }
 
-export async function sendInviteEmail(
-	input: InviteEmailInput,
+/**
+ * Envio genérico de e-mail usando o SMTP configurado (banco ou ambiente).
+ * Usado pelo bloco "send-email" do fluxo e, internamente, pelo convite e
+ * pelo teste de SMTP. Nunca lança: retorna { sent: false, error }.
+ */
+export async function sendGenericEmail(
+	message: EmailMessage,
 	options: EmailOptions = {},
-) {
+): Promise<SendEmailResult> {
 	const resolved = await resolveSmtpConfig(options.db);
 	if (!resolved.ok) {
 		return {
@@ -275,57 +309,54 @@ export async function sendInviteEmail(
 	}
 
 	try {
-		const rendered = renderInviteEmail(input);
-		await sendEmailWithSmtpConfig(resolved.config, {
-			to: input.to,
-			...rendered,
-		});
+		await sendEmailWithSmtpConfig(
+			resolved.config,
+			message,
+			options.transportFactory,
+		);
 		return { sent: true as const, source: resolved.config.source };
 	} catch (error) {
-		logger.error("email.invite.failed", {
+		logger.error(options.logEvent ?? "email.send.failed", {
 			error,
-			to: input.to,
+			to: message.to,
 			source: resolved.config.source,
 		});
 		return {
 			sent: false as const,
 			source: resolved.config.source,
-			error: error instanceof Error ? error.message : "Invite email failed",
+			error: error instanceof Error ? error.message : "Email failed",
 		};
 	}
+}
+
+export async function sendInviteEmail(
+	input: InviteEmailInput,
+	options: EmailOptions = {},
+) {
+	const rendered = renderInviteEmail(input);
+	const result = await sendGenericEmail(
+		{ to: input.to, ...rendered },
+		{ ...options, logEvent: "email.invite.failed" },
+	);
+	if (!result.sent && result.error === "Email failed") {
+		return { ...result, error: "Invite email failed" };
+	}
+	return result;
 }
 
 export async function sendSmtpTestEmail(
 	db: ReturnType<typeof createDb>,
 	input: { to: string },
+	options: Omit<EmailOptions, "db"> = {},
 ) {
-	const resolved = await resolveSmtpConfig(db);
-	if (!resolved.ok) {
-		return {
-			sent: false as const,
-			source: resolved.source,
-			error: resolved.error,
-		};
+	const result = await sendGenericEmail(
+		{ to: input.to, ...renderSmtpTestEmail() },
+		{ ...options, db, logEvent: "email.smtp_test.failed" },
+	);
+	if (!result.sent && result.error === "Email failed") {
+		return { ...result, error: "SMTP test email failed" };
 	}
-
-	try {
-		await sendEmailWithSmtpConfig(resolved.config, {
-			to: input.to,
-			...renderSmtpTestEmail(),
-		});
-		return { sent: true as const, source: resolved.config.source };
-	} catch (error) {
-		logger.error("email.smtp_test.failed", {
-			error,
-			to: input.to,
-			source: resolved.config.source,
-		});
-		return {
-			sent: false as const,
-			source: resolved.config.source,
-			error: error instanceof Error ? error.message : "SMTP test email failed",
-		};
-	}
+	return result;
 }
 
 function escapeHtml(value: string) {

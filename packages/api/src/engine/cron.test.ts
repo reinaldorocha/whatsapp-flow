@@ -8,11 +8,11 @@ describe("cron", () => {
 		expect(validateCronExpression("*/5 * * * *")).toEqual({ ok: true });
 		expect(validateCronExpression("* * *")).toEqual({
 			ok: false,
-			message: "Cron expression must have 5 fields",
+			message: "A expressão cron deve ter 5 campos",
 		});
 		expect(validateCronExpression("60 * * * *")).toEqual({
 			ok: false,
-			message: 'minute field has invalid value "60"',
+			message: 'O campo minuto tem um valor inválido "60"',
 		});
 	});
 

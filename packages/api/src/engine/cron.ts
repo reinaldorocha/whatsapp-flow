@@ -5,11 +5,11 @@ type CronField = {
 };
 
 const CRON_FIELDS: CronField[] = [
-	{ name: "minute", min: 0, max: 59 },
-	{ name: "hour", min: 0, max: 23 },
-	{ name: "day of month", min: 1, max: 31 },
-	{ name: "month", min: 1, max: 12 },
-	{ name: "day of week", min: 0, max: 7 },
+	{ name: "minuto", min: 0, max: 59 },
+	{ name: "hora", min: 0, max: 23 },
+	{ name: "dia do mês", min: 1, max: 31 },
+	{ name: "mês", min: 1, max: 12 },
+	{ name: "dia da semana", min: 0, max: 7 },
 ];
 
 type ValidationResult = { ok: true } | { ok: false; message: string };
@@ -17,7 +17,7 @@ type ValidationResult = { ok: true } | { ok: false; message: string };
 export function validateCronExpression(expression: string): ValidationResult {
 	const fields = expression.trim().split(/\s+/).filter(Boolean);
 	if (fields.length !== 5) {
-		return { ok: false, message: "Cron expression must have 5 fields" };
+		return { ok: false, message: "A expressão cron deve ter 5 campos" };
 	}
 
 	for (let i = 0; i < fields.length; i += 1) {
@@ -48,11 +48,11 @@ export function matchesCronExpression(expression: string, date: Date) {
 }
 
 function validateCronField(field: string, config: CronField) {
-	if (!field) return `${config.name} field is empty`;
+	if (!field) return `O campo ${config.name} está vazio`;
 	for (const part of field.split(",")) {
-		if (!part) return `${config.name} field has an empty list item`;
+		if (!part) return `O campo ${config.name} tem um item de lista vazio`;
 		if (!getCronBounds(part, config.min, config.max)) {
-			return `${config.name} field has invalid value "${part}"`;
+			return `O campo ${config.name} tem um valor inválido "${part}"`;
 		}
 	}
 	return null;

@@ -31,6 +31,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { useActiveOrganization } from "@/components/active-organization";
 import { DataTable } from "@/components/data-table";
+import { ImportarContatosCsv } from "@/components/importar-contatos-csv";
 import {
 	ResourceSyncControls,
 	useResourceSyncCompletion,
@@ -74,27 +75,27 @@ function ContactsPage() {
 				setAddOpen(false);
 				setNewPhone("");
 				setNewName("");
-				toast.success("Contact added");
+				toast.success("Contato adicionado");
 				refetch();
 			},
-			onError: (e) => toast.error(e.message ?? "Failed to add contact"),
+			onError: (e) => toast.error(e.message ?? "Falha ao adicionar contato"),
 		}),
 	);
 
 	const deleteMut = useMutation(
 		trpc.contact.delete.mutationOptions({
 			onSuccess: () => {
-				toast.success("Contact deleted");
+				toast.success("Contato excluído");
 				refetch();
 			},
-			onError: (e) => toast.error(e.message ?? "Failed to delete contact"),
+			onError: (e) => toast.error(e.message ?? "Falha ao excluir contato"),
 		}),
 	);
 	const syncOneMut = useMutation(
 		trpc.contact.syncOne.mutationOptions({
 			onSuccess: (result) => {
 				trackSyncCompletion(result);
-				toast.success("Contact sync queued");
+				toast.success("Sincronização do contato na fila");
 			},
 			onError: (error) => toast.error(error.message),
 		}),
@@ -103,7 +104,7 @@ function ContactsPage() {
 	const columns = [
 		{
 			key: "name",
-			header: "Name",
+			header: "Nome",
 			cell: (row: (typeof contacts)[0]) => {
 				const primary = row.phoneNumber ?? row.name ?? row.pushName ?? row.jid;
 				const secondary = [row.name, row.pushName]
@@ -123,14 +124,21 @@ function ContactsPage() {
 		},
 		{
 			key: "phoneNumber",
-			header: "Phone",
+			header: "Telefone",
 			cell: (row: (typeof contacts)[0]) => (
 				<span className="text-xs">{row.phoneNumber ?? row.jid}</span>
 			),
 		},
 		{
+			key: "email",
+			header: "E-mail",
+			cell: (row: (typeof contacts)[0]) => (
+				<span className="text-xs">{row.email ?? "—"}</span>
+			),
+		},
+		{
 			key: "source",
-			header: "Source",
+			header: "Origem",
 			cell: (row: (typeof contacts)[0]) => (
 				<Badge variant="outline" className="h-4 px-1 text-[9px]">
 					{row.source}
@@ -188,14 +196,14 @@ function ContactsPage() {
 								}
 							>
 								<RefreshCw className="size-3.5" />
-								Refresh from WhatsApp
+								Atualizar pelo WhatsApp
 							</DropdownMenuItem>
 							<DropdownMenuItem
 								className="text-destructive"
 								onClick={() => deleteMut.mutate({ id: row.id })}
 							>
 								<Trash2 className="size-3.5" />
-								Delete
+								Excluir
 							</DropdownMenuItem>
 						</DropdownMenuContent>
 					</DropdownMenu>
@@ -208,25 +216,27 @@ function ContactsPage() {
 		<div className="flex flex-col gap-4 p-4">
 			<div className="flex items-center justify-between">
 				<div>
-					<h1 className="font-semibold text-base">Contacts</h1>
+					<h1 className="font-semibold text-base">Contatos</h1>
 					<p className="text-muted-foreground text-xs">
-						{contacts.length} contacts · synced from your WhatsApp devices
+						{contacts.length} contatos · sincronizados dos seus dispositivos
+						WhatsApp
 					</p>
 				</div>
 				<div className="flex items-center gap-2">
 					<ResourceSyncControls devices={devices} resource="contacts" />
+					<ImportarContatosCsv devices={devices} onImported={refetch} />
 					<Dialog open={addOpen} onOpenChange={setAddOpen}>
 						<DialogTrigger
 							render={<Button size="sm" className="h-7 gap-1.5 text-xs" />}
 						>
 							<Plus className="size-3.5" />
-							Add Contact
+							Adicionar contato
 						</DialogTrigger>
 						<DialogContent>
 							<DialogHeader>
-								<DialogTitle>Add Contact</DialogTitle>
+								<DialogTitle>Adicionar contato</DialogTitle>
 								<DialogDescription>
-									Manually add a WhatsApp contact by phone number.
+									Adicione manualmente um contato do WhatsApp pelo telefone.
 								</DialogDescription>
 							</DialogHeader>
 							<div className="flex flex-col gap-3">
@@ -235,22 +245,22 @@ function ContactsPage() {
 										className="font-medium text-xs"
 										htmlFor="contact-phone"
 									>
-										Phone Number *
+										Telefone *
 									</label>
 									<Input
 										id="contact-phone"
-										placeholder="6281234567890"
+										placeholder="5586999990000"
 										value={newPhone}
 										onChange={(e) => setNewPhone(e.target.value)}
 									/>
 								</div>
 								<div className="flex flex-col gap-1">
 									<label className="font-medium text-xs" htmlFor="contact-name">
-										Name
+										Nome
 									</label>
 									<Input
 										id="contact-name"
-										placeholder="John Doe"
+										placeholder="Maria Silva"
 										value={newName}
 										onChange={(e) => setNewName(e.target.value)}
 									/>
@@ -262,7 +272,7 @@ function ContactsPage() {
 									size="sm"
 									onClick={() => setAddOpen(false)}
 								>
-									Cancel
+									Cancelar
 								</Button>
 								<Button
 									size="sm"
@@ -278,7 +288,7 @@ function ContactsPage() {
 										});
 									}}
 								>
-									{addMut.isPending ? "Adding..." : "Add"}
+									{addMut.isPending ? "Adicionando..." : "Adicionar"}
 								</Button>
 							</DialogFooter>
 						</DialogContent>
@@ -290,7 +300,7 @@ function ContactsPage() {
 				<Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
 				<Input
 					className="h-8 pl-8 text-xs"
-					placeholder="Search contacts..."
+					placeholder="Buscar contatos..."
 					value={search}
 					onChange={(e) => setSearch(e.target.value)}
 				/>
@@ -301,8 +311,8 @@ function ContactsPage() {
 					<Users className="size-8 opacity-30" />
 					<p className="text-xs">
 						{search
-							? "No contacts found"
-							: "No contacts yet — connect a device to sync"}
+							? "Nenhum contato encontrado"
+							: "Nenhum contato ainda — conecte um dispositivo para sincronizar"}
 					</p>
 				</div>
 			) : (

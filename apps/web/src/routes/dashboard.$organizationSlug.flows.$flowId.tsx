@@ -152,6 +152,18 @@ function getTriggerPayload(nodes: Node[]) {
 					contactNumber: data.contactNumber ?? "",
 				},
 			};
+		case "instagram_comment":
+		case "instagram_dm":
+		case "instagram_story":
+			return {
+				triggerType: "instagram" as const,
+				triggerConfig: {
+					triggerKind: data.triggerKind,
+					keywords: parseTriggerKeywords(data),
+					matchType: data.matchType ?? "contains",
+					postId: data.postId?.trim() ? data.postId.trim() : null,
+				},
+			};
 		default:
 			return null;
 	}
@@ -245,19 +257,20 @@ function ShareFlowDialog({
 		trpc.tenant.grantFlowAccess.mutationOptions({
 			onSuccess: () => {
 				setMemberId("");
-				toast.success("Flow access updated");
+				toast.success("Acesso ao fluxo atualizado");
 				refetchSharing();
 			},
-			onError: () => toast.error("Unable to update flow access"),
+			onError: () =>
+				toast.error("Não foi possível atualizar o acesso ao fluxo"),
 		}),
 	);
 	const revokeAccess = useMutation(
 		trpc.tenant.revokeFlowAccess.mutationOptions({
 			onSuccess: () => {
-				toast.success("Flow access revoked");
+				toast.success("Acesso ao fluxo revogado");
 				refetchSharing();
 			},
-			onError: () => toast.error("Unable to revoke flow access"),
+			onError: () => toast.error("Não foi possível revogar o acesso ao fluxo"),
 		}),
 	);
 	const grants = grantsQuery.data ?? [];
@@ -286,23 +299,23 @@ function ShareFlowDialog({
 				}
 			>
 				<Share2 className="size-3.5" />
-				Share
+				Compartilhar
 			</DialogTrigger>
 			<DialogContent className="sm:max-w-xl">
 				<DialogHeader>
-					<DialogTitle>Share flow</DialogTitle>
+					<DialogTitle>Compartilhar fluxo</DialogTitle>
 					<DialogDescription>
-						Give active members of this workspace view-only or editing access.
+						Dê a membros ativos deste espaço acesso de leitura ou de edição.
 					</DialogDescription>
 				</DialogHeader>
 				{isLoading ? (
 					<p className="py-6 text-center text-muted-foreground text-sm">
-						Loading sharing settings...
+						Carregando configurações de compartilhamento...
 					</p>
 				) : membersQuery.error || grantsQuery.error ? (
 					<div className="space-y-3 rounded-md border border-destructive/30 bg-destructive/5 p-3">
 						<p className="text-destructive text-sm">
-							Unable to load sharing settings. Try again.
+							Não foi possível carregar o compartilhamento. Tente de novo.
 						</p>
 						<Button
 							type="button"
@@ -310,7 +323,7 @@ function ShareFlowDialog({
 							variant="outline"
 							onClick={refetchSharing}
 						>
-							Retry
+							Tentar de novo
 						</Button>
 					</div>
 				) : (
@@ -321,7 +334,7 @@ function ShareFlowDialog({
 								onChange={(event) => setMemberId(event.target.value)}
 							>
 								<NativeSelectOption value="">
-									Select a member
+									Selecione um membro
 								</NativeSelectOption>
 								{eligibleMembers.map((member) => (
 									<NativeSelectOption key={member.id} value={member.id}>
@@ -335,7 +348,7 @@ function ShareFlowDialog({
 									setCapability(event.target.value as "viewer" | "editor")
 								}
 							>
-								<NativeSelectOption value="viewer">Viewer</NativeSelectOption>
+								<NativeSelectOption value="viewer">Leitor</NativeSelectOption>
 								<NativeSelectOption value="editor">Editor</NativeSelectOption>
 							</NativeSelect>
 							<Button
@@ -350,12 +363,12 @@ function ShareFlowDialog({
 									})
 								}
 							>
-								{grantAccess.isPending ? "Sharing..." : "Share"}
+								{grantAccess.isPending ? "Compartilhando..." : "Compartilhar"}
 							</Button>
 						</div>
 						{grants.length === 0 ? (
 							<p className="text-muted-foreground text-sm">
-								Only you can access this flow.
+								Só você tem acesso a este fluxo.
 							</p>
 						) : (
 							<div className="divide-y rounded-md border">
@@ -385,7 +398,7 @@ function ShareFlowDialog({
 											}
 										>
 											<NativeSelectOption value="viewer">
-												Viewer
+												Leitor
 											</NativeSelectOption>
 											<NativeSelectOption value="editor">
 												Editor
@@ -403,10 +416,10 @@ function ShareFlowDialog({
 													userId: grant.userId,
 												})
 											}
-											title={`Revoke access for ${grant.name || grant.email}`}
+											title={`Revogar acesso de ${grant.name || grant.email}`}
 										>
 											<Trash2 className="size-3.5" />
-											<span className="sr-only">Revoke access</span>
+											<span className="sr-only">Revogar acesso</span>
 										</Button>
 									</div>
 								))}
@@ -420,7 +433,7 @@ function ShareFlowDialog({
 						variant="outline"
 						onClick={() => setOpen(false)}
 					>
-						Done
+						Concluir
 					</Button>
 				</DialogFooter>
 			</DialogContent>
@@ -700,20 +713,20 @@ function FlowEditor() {
 			onSuccess: (updated) => {
 				setGraphDiagnostics(updated.graphDiagnostics);
 				markSaved();
-				toast.success("Flow saved");
+				toast.success("Fluxo salvo");
 				refetch();
 			},
-			onError: () => toast.error("Failed to save"),
+			onError: () => toast.error("Falha ao salvar"),
 		}),
 	);
 	const renameMut = useMutation(
 		trpc.flow.update.mutationOptions({
 			onSuccess: () => {
 				setRenameOpen(false);
-				toast.success("Flow renamed");
+				toast.success("Fluxo renomeado");
 				refetch();
 			},
-			onError: () => toast.error("Failed to rename flow"),
+			onError: () => toast.error("Falha ao renomear o fluxo"),
 		}),
 	);
 
@@ -771,7 +784,7 @@ function FlowEditor() {
 			if (!type || !reactFlowInstance) return;
 
 			if (isTriggerType(type) && hasTriggerNode(nodes)) {
-				toast.error("Only one trigger node allowed per flow");
+				toast.error("Só é permitido um bloco de gatilho por fluxo");
 				return;
 			}
 
@@ -842,7 +855,7 @@ function FlowEditor() {
 						className="flex items-center gap-1 text-muted-foreground text-xs hover:text-foreground"
 					>
 						<ArrowLeft className="size-3.5" />
-						Back
+						Voltar
 					</Link>
 					<Dialog open={renameOpen} onOpenChange={setRenameOpen}>
 						<div className="flex items-center gap-1">
@@ -862,8 +875,8 @@ function FlowEditor() {
 										size="icon-xs"
 										title={
 											isOwner
-												? "Rename flow"
-												: "Only the owner can rename this flow"
+												? "Renomear fluxo"
+												: "Só o dono pode renomear este fluxo"
 										}
 										disabled={!isOwner}
 									/>
@@ -874,9 +887,9 @@ function FlowEditor() {
 						</div>
 						<DialogContent className="sm:max-w-sm">
 							<DialogHeader>
-								<DialogTitle>Rename flow</DialogTitle>
+								<DialogTitle>Renomear fluxo</DialogTitle>
 								<DialogDescription>
-									Update the display name for this flow.
+									Atualize o nome de exibição deste fluxo.
 								</DialogDescription>
 							</DialogHeader>
 							<Input
@@ -885,7 +898,7 @@ function FlowEditor() {
 								onKeyDown={(event) => {
 									if (event.key === "Enter") handleRename();
 								}}
-								placeholder="Flow name"
+								placeholder="Nome do fluxo"
 							/>
 							<DialogFooter>
 								<Button
@@ -893,7 +906,7 @@ function FlowEditor() {
 									variant="outline"
 									onClick={() => setRenameOpen(false)}
 								>
-									Cancel
+									Cancelar
 								</Button>
 								<Button
 									type="button"
@@ -904,7 +917,7 @@ function FlowEditor() {
 										renameValue.trim() === flow.name
 									}
 								>
-									{renameMut.isPending ? "Saving..." : "Rename"}
+									{renameMut.isPending ? "Salvando..." : "Renomear"}
 								</Button>
 							</DialogFooter>
 						</DialogContent>
@@ -919,17 +932,23 @@ function FlowEditor() {
 						}
 						className="h-4 px-1.5 text-[9px]"
 					>
-						{flow.status}
+						{flow.status === "active"
+							? "ativo"
+							: flow.status === "paused"
+								? "pausado"
+								: "rascunho"}
 					</Badge>
 					<Badge
 						variant={isOwner ? "secondary" : "outline"}
 						className="h-4 px-1.5 text-[9px]"
 					>
-						{isOwner ? "Owned" : `Shared · ${flow.accessCapability}`}
+						{isOwner
+							? "Seu fluxo"
+							: `Compartilhado · ${(flow.accessCapability as string) === "editor" ? "editor" : "leitor"}`}
 					</Badge>
 					{!isOwner && flow.owner && (
 						<span className="max-w-52 truncate text-muted-foreground text-xs">
-							Shared by {flow.owner.name} · {flow.owner.email}
+							Compartilhado por {flow.owner.name} · {flow.owner.email}
 						</span>
 					)}
 
@@ -939,7 +958,7 @@ function FlowEditor() {
 						className="flex items-center gap-1 text-muted-foreground text-xs hover:text-foreground"
 					>
 						<Users className="size-3.5" />
-						Sessions
+						Sessões
 					</Link>
 					<Link
 						to="/dashboard/$organizationSlug/flows/$flowId/logs"
@@ -947,7 +966,7 @@ function FlowEditor() {
 						className="flex items-center gap-1 text-muted-foreground text-xs hover:text-foreground"
 					>
 						<ScrollText className="size-3.5" />
-						Logs
+						Registros
 					</Link>
 				</div>
 				<div className="flex items-center gap-2">
@@ -964,7 +983,7 @@ function FlowEditor() {
 						size="icon-sm"
 						disabled={!canEdit || !canUndo}
 						onClick={handleUndo}
-						title="Undo (Ctrl+Z)"
+						title="Desfazer (Ctrl+Z)"
 					>
 						<Undo2 className="size-3.5" />
 					</Button>
@@ -973,7 +992,7 @@ function FlowEditor() {
 						size="icon-sm"
 						disabled={!canEdit || !canRedo}
 						onClick={handleRedo}
-						title="Redo (Ctrl+Shift+Z)"
+						title="Refazer (Ctrl+Shift+Z)"
 					>
 						<Redo2 className="size-3.5" />
 					</Button>
@@ -989,7 +1008,7 @@ function FlowEditor() {
 						disabled={!canEdit || saveMut.isPending}
 					>
 						<Save className="size-3.5" />
-						{saveMut.isPending ? "Saving..." : "Save"}
+						{saveMut.isPending ? "Salvando..." : "Salvar"}
 					</Button>
 				</div>
 			</div>
@@ -998,9 +1017,9 @@ function FlowEditor() {
 				<Card className="w-64 shrink-0 overflow-y-auto rounded-none border-0 border-r bg-card/80">
 					<CardContent className="flex flex-col gap-4 p-4">
 						<div>
-							<p className="font-medium text-sm">Add Nodes</p>
+							<p className="font-medium text-sm">Adicionar blocos</p>
 							<p className="text-muted-foreground text-xs">
-								Click or drag to canvas
+								Clique ou arraste para o canvas
 							</p>
 						</div>
 						{paletteCategories.map((cat) => (
@@ -1086,7 +1105,7 @@ function FlowEditor() {
 							<div className="flex flex-col gap-2 border-b p-3">
 								<div className="flex items-center gap-2 font-medium text-destructive text-xs">
 									<AlertTriangle className="size-3.5" />
-									Graph issues ({graphDiagnostics.length})
+									Problemas no fluxo ({graphDiagnostics.length})
 								</div>
 								{graphDiagnostics.map((diagnostic, index) => (
 									<div
@@ -1098,7 +1117,7 @@ function FlowEditor() {
 										</p>
 										{diagnostic.missingHandles?.length ? (
 											<p className="text-[10px] text-muted-foreground">
-												Missing: {diagnostic.missingHandles.join(", ")}
+												Faltando: {diagnostic.missingHandles.join(", ")}
 											</p>
 										) : null}
 										<div className="flex gap-1">
@@ -1108,7 +1127,7 @@ function FlowEditor() {
 												size="xs"
 												onClick={() => focusDiagnostic(diagnostic)}
 											>
-												Focus
+												Focar
 											</Button>
 											{diagnostic.edgeId && (
 												<Button
@@ -1122,15 +1141,15 @@ function FlowEditor() {
 														}
 													}}
 												>
-													Delete edge
+													Excluir ligação
 												</Button>
 											)}
 										</div>
 									</div>
 								))}
 								<p className="text-[10px] text-muted-foreground">
-									Reconnect missing branches manually from the highlighted
-									option handle.
+									Reconecte as saídas faltantes manualmente a partir da saída da
+									opção destacada.
 								</p>
 							</div>
 						)}
@@ -1175,9 +1194,9 @@ function DeployDialog({
 		trpc.flow.deploy.mutationOptions({
 			onSuccess: () => {
 				setOpen(false);
-				toast.success(`"${flowName}" deployed`);
+				toast.success(`"${flowName}" publicado`);
 			},
-			onError: (err) => toast.error(err.message ?? "Deploy failed"),
+			onError: (err) => toast.error(err.message ?? "Falha ao publicar"),
 		}),
 	);
 
@@ -1194,13 +1213,14 @@ function DeployDialog({
 				className={cn(buttonVariants({ size: "sm" }), "h-7 text-xs")}
 			>
 				<Play className="size-3.5" />
-				Deploy
+				Publicar
 			</DialogTrigger>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Deploy Flow</DialogTitle>
+					<DialogTitle>Publicar fluxo</DialogTitle>
 					<DialogDescription>
-						Select device to run this flow on.
+						Selecione o dispositivo (WhatsApp) ou a conta do Instagram onde este
+						fluxo vai rodar.
 					</DialogDescription>
 				</DialogHeader>
 				{devices && devices.length > 0 ? (
@@ -1231,12 +1251,13 @@ function DeployDialog({
 					</div>
 				) : (
 					<p className="text-muted-foreground text-xs">
-						No devices available. Add device first.
+						Nenhum dispositivo ou conta do Instagram disponível. Adicione um
+						dispositivo ou conecte o Instagram antes.
 					</p>
 				)}
 				<DialogFooter>
 					<Button variant="outline" size="sm" onClick={() => setOpen(false)}>
-						Cancel
+						Cancelar
 					</Button>
 					<Button
 						size="sm"
@@ -1249,7 +1270,7 @@ function DeployDialog({
 							})
 						}
 					>
-						{deployMut.isPending ? "Deploying..." : "Deploy"}
+						{deployMut.isPending ? "Publicando..." : "Publicar"}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

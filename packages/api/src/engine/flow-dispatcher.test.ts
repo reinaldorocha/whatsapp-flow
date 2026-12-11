@@ -11,6 +11,23 @@ mock.module("@whatsapp-flow/db", () => ({ db: {} }));
 mock.module("@whatsapp-flow/whatsapp", () => ({
 	connectionManager: { on: mock(() => undefined) },
 	derivePrivateIdentityKey: () => "identity",
+	// O executor (importado transitivamente) usa deriveThreadKey; sem este
+	// export o mock quebrava a suíte inteira deste arquivo.
+	deriveThreadKey: ({
+		chatType,
+		chatJid,
+		contactIdentityKey,
+	}: {
+		chatType: string;
+		chatJid?: string | null;
+		contactIdentityKey?: string | null;
+	}) =>
+		chatType === "private"
+			? (contactIdentityKey ?? `jid:${chatJid ?? "unknown"}`)
+			: `${chatType}:${chatJid ?? "unknown"}`,
+	phoneNumberFromJid: (jid?: string | null) =>
+		jid?.endsWith("@s.whatsapp.net") ? jid.split("@")[0] : null,
+	sendDeviceMessage: mock(() => Promise.resolve({ provider: "baileys" })),
 	matchesKeywordTrigger: () => true,
 }));
 
