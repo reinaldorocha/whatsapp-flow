@@ -40,31 +40,42 @@ import {
 import {
 	AlertTriangle,
 	ArrowLeft,
+	Blocks,
 	GripVertical,
+	Map as MapIcon,
+	Maximize,
 	Pencil,
 	Play,
 	Redo2,
 	Save,
 	ScrollText,
+	Search,
 	Share2,
+	SlidersHorizontal,
 	Trash2,
 	Undo2,
 	Users,
+	X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useActiveOrganization } from "@/components/active-organization";
 import {
-	categoryAccents,
+	channelStyles,
 	createNode,
 	createTriggerNode,
+	type FlowChannel,
 	type FlowNodeData,
+	flowChannelLabels,
+	getChannelForNodeType,
 	getInteractiveOptionHandles,
 	isInteractiveBranchNode,
 	migrateLegacyNodes,
 	nodeTypes,
 	type PaletteNodeTypeName,
 	paletteCategories,
+	paletteDescriptions,
+	paletteSearchKeywords,
 	remapLegacyEdges,
 	resetNodeIdCounter,
 } from "@/components/flow-nodes";
@@ -304,12 +315,12 @@ function ShareFlowDialog({
 						type="button"
 						variant="outline"
 						size="sm"
-						className="h-7 text-xs"
+						className="h-9 px-3 text-sm"
 					/>
 				}
 			>
-				<Share2 className="size-3.5" />
-				Compartilhar
+				<Share2 className="size-4" />
+				<span className="hidden sm:inline">Compartilhar</span>
 			</DialogTrigger>
 			<DialogContent className="sm:max-w-xl">
 				<DialogHeader>
@@ -451,6 +462,31 @@ function ShareFlowDialog({
 	);
 }
 
+type PaletteTab = "todos" | FlowChannel;
+
+const PALETTE_TABS: { id: PaletteTab; label: string }[] = [
+	{ id: "todos", label: "Todos" },
+	{ id: "whatsapp", label: "WhatsApp" },
+	{ id: "instagram", label: "Instagram" },
+	{ id: "email", label: "E-mail" },
+	{ id: "logica", label: "Lógica" },
+];
+
+function normalizeSearchText(text: string) {
+	return text
+		.normalize("NFD")
+		.replace(/[\u0300-\u036f]/g, "")
+		.toLowerCase()
+		.trim();
+}
+
+function isMobileViewport() {
+	return (
+		typeof window !== "undefined" &&
+		window.matchMedia("(max-width: 767px)").matches
+	);
+}
+
 function FlowEditor() {
 	const organization = useActiveOrganization();
 	const { flowId } = Route.useParams();
@@ -480,6 +516,21 @@ function FlowEditor() {
 	const [graphDiagnostics, setGraphDiagnostics] = useState(
 		flow.graphDiagnostics,
 	);
+	const [paletteOpen, setPaletteOpen] = useState(true);
+	const [configOpen, setConfigOpen] = useState(true);
+	const [showMinimap, setShowMinimap] = useState(true);
+	const [paletteTab, setPaletteTab] = useState<PaletteTab>("todos");
+	const [paletteSearch, setPaletteSearch] = useState("");
+
+	// No celular o canvas vem primeiro: paleta, painel e minimapa
+	// começam fechados e abrem como gaveta quando a pessoa pede.
+	useEffect(() => {
+		if (isMobileViewport()) {
+			setPaletteOpen(false);
+			setConfigOpen(false);
+			setShowMinimap(false);
+		}
+	}, []);
 
 	const pushHistory = useEditorStore((s) => s.pushHistory);
 	const undo = useEditorStore((s) => s.undo);
@@ -510,6 +561,52 @@ function FlowEditor() {
 				})),
 			}),
 		[nodes, edges],
+	);
+
+	const paletteCounts = useMemo(() => {
+		const counts: Record<PaletteTab, number> = {
+			todos: 0,
+			whatsapp: 0,
+			instagram: 0,
+			email: 0,
+			logica: 0,
+		};
+		for (const cat of paletteCategories) {
+			for (const item of cat.items) {
+				counts.todos += 1;
+				counts[getChannelForNodeType(item.type)] += 1;
+			}
+		}
+		return counts;
+	}, []);
+
+	const filteredPalette = useMemo(() => {
+		const query = normalizeSearchText(paletteSearch);
+		return paletteCategories
+			.map((cat) => ({
+				label: cat.label,
+				items: cat.items.filter((item) => {
+					const channel = getChannelForNodeType(item.type);
+					if (paletteTab !== "todos" && channel !== paletteTab) return false;
+					if (!query) return true;
+					const haystack = normalizeSearchText(
+						[
+							item.label,
+							paletteDescriptions[item.type],
+							paletteSearchKeywords[item.type] ?? "",
+							cat.label,
+							flowChannelLabels[channel],
+						].join(" "),
+					);
+					return query.split(/\s+/).every((term) => haystack.includes(term));
+				}),
+			}))
+			.filter((cat) => cat.items.length > 0);
+	}, [paletteTab, paletteSearch]);
+
+	const filteredPaletteCount = filteredPalette.reduce(
+		(total, cat) => total + cat.items.length,
+		0,
 	);
 
 	useEffect(() => {
@@ -578,7 +675,10 @@ function FlowEditor() {
 	);
 
 	const onNodeClick = useCallback(
-		(_e: React.MouseEvent, node: Node) => selectNode(node.id),
+		(_e: React.MouseEvent, node: Node) => {
+			selectNode(node.id);
+			setConfigOpen(true);
+		},
 		[selectNode],
 	);
 
@@ -598,18 +698,13 @@ function FlowEditor() {
 			),
 		[graphDiagnostics],
 	);
+	// O erro vai como marca só de exibição nos dados do bloco (selo
+	// "Verificar" + anel vermelho); o estado salvo não é alterado.
 	const displayNodes = useMemo(
 		() =>
 			nodes.map((node) =>
 				diagnosticNodeIds.has(node.id)
-					? {
-							...node,
-							style: {
-								...node.style,
-								outline: "2px solid var(--destructive)",
-								outlineOffset: 2,
-							},
-						}
+					? { ...node, data: { ...node.data, __diagnostic: true } }
 					: node,
 			),
 		[nodes, diagnosticNodeIds],
@@ -683,6 +778,7 @@ function FlowEditor() {
 	const focusDiagnostic = useCallback(
 		(diagnostic: (typeof graphDiagnostics)[number]) => {
 			selectNode(diagnostic.nodeId);
+			setConfigOpen(true);
 			setNodes((current) =>
 				current.map((node) => ({
 					...node,
@@ -763,12 +859,35 @@ function FlowEditor() {
 
 	const handleAddNode = (type: PaletteNodeTypeName) => {
 		if (!canEdit) return;
-		const yOffset = Math.random() * 200 + 50;
+		// Nasce no meio da área visível do canvas, já selecionado.
+		const centre = reactFlowInstance
+			? reactFlowInstance.screenToFlowPosition({
+					x: window.innerWidth / 2,
+					y: window.innerHeight / 2,
+				})
+			: { x: 320, y: 160 };
+		const jitter = Math.random() * 48;
+		const newNode = createNode(
+			type,
+			centre.x - 140 + jitter,
+			centre.y - 70 + jitter,
+		);
 		setNodes((nds) => {
-			const next = [...nds, createNode(type, 320, yOffset)];
+			const next = [
+				...nds.map((node) => ({ ...node, selected: false })),
+				{ ...newNode, selected: true },
+			];
 			pushHistory(next, edges);
 			return next;
 		});
+		selectNode(newNode.id);
+		if (isMobileViewport()) {
+			// Fecha a paleta para a pessoa ver o bloco no canvas;
+			// a configuração abre tocando no bloco ou em "Configurar".
+			setPaletteOpen(false);
+		} else {
+			setConfigOpen(true);
+		}
 	};
 
 	const handlePaletteDragStart = (
@@ -802,13 +921,26 @@ function FlowEditor() {
 				x: e.clientX,
 				y: e.clientY,
 			});
+			const newNode = createNode(type, position.x, position.y);
 			setNodes((nds) => {
-				const next = [...nds, createNode(type, position.x, position.y)];
+				const next = [
+					...nds.map((node) => ({ ...node, selected: false })),
+					{ ...newNode, selected: true },
+				];
 				pushHistory(next, edges);
 				return next;
 			});
+			selectNode(newNode.id);
 		},
-		[canEdit, reactFlowInstance, setNodes, pushHistory, edges, nodes],
+		[
+			canEdit,
+			reactFlowInstance,
+			setNodes,
+			pushHistory,
+			edges,
+			nodes,
+			selectNode,
+		],
 	);
 
 	const handleUndo = useCallback(() => {
@@ -857,22 +989,36 @@ function FlowEditor() {
 
 	return (
 		<div className="flex h-full min-h-0 flex-col overflow-hidden bg-background">
-			<div className="flex h-14 shrink-0 items-center justify-between border-b bg-background px-4">
-				<div className="flex items-center gap-3">
+			<div className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b bg-background px-3 py-2 sm:px-4">
+				<div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
 					<Link
 						to="/dashboard/$organizationSlug/flows"
 						params={{ organizationSlug: organization.slug }}
-						className="flex items-center gap-1 text-muted-foreground text-xs hover:text-foreground"
+						className="flex items-center gap-1 py-1 font-medium text-muted-foreground text-sm hover:text-foreground"
 					>
-						<ArrowLeft className="size-3.5" />
+						<ArrowLeft className="size-4" />
 						Voltar
 					</Link>
+					<Button
+						type="button"
+						variant={paletteOpen ? "secondary" : "outline"}
+						size="sm"
+						className="h-9 gap-1.5 px-3 text-sm"
+						onClick={() => setPaletteOpen((open) => !open)}
+						aria-pressed={paletteOpen}
+						title={
+							paletteOpen ? "Fechar paleta de blocos" : "Abrir paleta de blocos"
+						}
+					>
+						<Blocks className="size-4" />
+						Blocos
+					</Button>
 					<Dialog open={renameOpen} onOpenChange={setRenameOpen}>
 						<div className="flex items-center gap-1">
-							<h1 className="font-semibold text-sm">
+							<h1 className="max-w-[42vw] truncate font-semibold text-base sm:max-w-xs">
 								{flow.name}
 								{isDirty && (
-									<span className="ml-1 text-[10px] text-muted-foreground">
+									<span className="ml-1 font-normal text-muted-foreground text-xs">
 										(não salvo)
 									</span>
 								)}
@@ -940,7 +1086,7 @@ function FlowEditor() {
 									? "secondary"
 									: "outline"
 						}
-						className="h-4 px-1.5 text-[9px]"
+						className="hidden h-5 px-2 text-[11px] md:inline-flex"
 					>
 						{flow.status === "active"
 							? "ativo"
@@ -950,14 +1096,14 @@ function FlowEditor() {
 					</Badge>
 					<Badge
 						variant={isOwner ? "secondary" : "outline"}
-						className="h-4 px-1.5 text-[9px]"
+						className="hidden h-5 px-2 text-[11px] md:inline-flex"
 					>
 						{isOwner
 							? "Seu fluxo"
 							: `Compartilhado · ${(flow.accessCapability as string) === "editor" ? "editor" : "leitor"}`}
 					</Badge>
 					{!isOwner && flow.owner && (
-						<span className="max-w-52 truncate text-muted-foreground text-xs">
+						<span className="hidden max-w-52 truncate text-muted-foreground text-xs xl:block">
 							Compartilhado por {flow.owner.name} · {flow.owner.email}
 						</span>
 					)}
@@ -965,21 +1111,23 @@ function FlowEditor() {
 					<Link
 						to="/dashboard/$organizationSlug/flows/$flowId/sessions"
 						params={{ organizationSlug: organization.slug, flowId }}
-						className="flex items-center gap-1 text-muted-foreground text-xs hover:text-foreground"
+						className="flex items-center gap-1 py-1 font-medium text-muted-foreground text-sm hover:text-foreground"
+						title="Sessões"
 					>
-						<Users className="size-3.5" />
-						Sessões
+						<Users className="size-4" />
+						<span className="hidden sm:inline">Sessões</span>
 					</Link>
 					<Link
 						to="/dashboard/$organizationSlug/flows/$flowId/logs"
 						params={{ organizationSlug: organization.slug, flowId }}
-						className="flex items-center gap-1 text-muted-foreground text-xs hover:text-foreground"
+						className="flex items-center gap-1 py-1 font-medium text-muted-foreground text-sm hover:text-foreground"
+						title="Registros"
 					>
-						<ScrollText className="size-3.5" />
-						Registros
+						<ScrollText className="size-4" />
+						<span className="hidden sm:inline">Registros</span>
 					</Link>
 				</div>
-				<div className="flex items-center gap-2">
+				<div className="flex flex-wrap items-center justify-end gap-1.5">
 					{isOwner && (
 						<ShareFlowDialog
 							flowId={flowId}
@@ -990,21 +1138,23 @@ function FlowEditor() {
 
 					<Button
 						variant="ghost"
-						size="icon-sm"
+						size="icon"
+						className="size-9"
 						disabled={!canEdit || !canUndo}
 						onClick={handleUndo}
 						title="Desfazer (Ctrl+Z)"
 					>
-						<Undo2 className="size-3.5" />
+						<Undo2 className="size-4" />
 					</Button>
 					<Button
 						variant="ghost"
-						size="icon-sm"
+						size="icon"
+						className="size-9"
 						disabled={!canEdit || !canRedo}
 						onClick={handleRedo}
 						title="Refazer (Ctrl+Shift+Z)"
 					>
-						<Redo2 className="size-3.5" />
+						<Redo2 className="size-4" />
 					</Button>
 					<SimuladorFluxoZap nodes={nodes} edges={edges} />
 					<DeployDialog
@@ -1014,62 +1164,200 @@ function FlowEditor() {
 					/>
 					<Button
 						size="sm"
-						className="h-7 text-xs"
+						className="h-9 px-3.5 text-sm"
 						onClick={handleSave}
 						disabled={!canEdit || saveMut.isPending}
 					>
-						<Save className="size-3.5" />
+						<Save className="size-4" />
 						{saveMut.isPending ? "Salvando..." : "Salvar"}
 					</Button>
 				</div>
 			</div>
 
-			<div className="flex min-h-0 flex-1 overflow-hidden">
-				<Card className="w-64 shrink-0 overflow-y-auto rounded-none border-0 border-r bg-card/80">
-					<CardContent className="flex flex-col gap-4 p-4">
-						<div>
-							<p className="font-medium text-sm">Adicionar blocos</p>
-							<p className="text-muted-foreground text-xs">
-								Clique ou arraste para o canvas
-							</p>
-						</div>
-						{paletteCategories.map((cat) => (
-							<div key={cat.label} className="flex flex-col gap-1.5">
-								<p className="px-1 font-medium text-[10px] text-muted-foreground uppercase tracking-wide">
-									{cat.label}
-								</p>
-								{cat.items.map((item) => {
-									const accent = categoryAccents[item.category];
+			<div className="relative flex min-h-0 flex-1 overflow-hidden">
+				{/* Fundo escuro das gavetas no celular (paleta/painel) */}
+				{(paletteOpen || configOpen) && (
+					<button
+						type="button"
+						aria-label="Fechar paleta e painel"
+						className="absolute inset-0 z-20 bg-black/40 md:hidden"
+						onClick={() => {
+							setPaletteOpen(false);
+							setConfigOpen(false);
+						}}
+					/>
+				)}
+
+				{paletteOpen && (
+					<Card className="absolute inset-y-0 left-0 z-30 flex w-[min(88vw,320px)] shrink-0 flex-col overflow-hidden rounded-none border-0 border-r bg-card shadow-2xl md:static md:z-auto md:w-72 md:shadow-none">
+						<CardContent className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3.5">
+							<div className="flex items-start justify-between gap-2">
+								<div>
+									<p className="font-semibold text-base">Adicionar blocos</p>
+									<p className="text-muted-foreground text-sm">
+										Toque ou clique para adicionar, ou arraste para o canvas.
+									</p>
+								</div>
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon"
+									className="size-9 shrink-0 md:hidden"
+									onClick={() => setPaletteOpen(false)}
+									aria-label="Fechar paleta de blocos"
+								>
+									<X className="size-5" />
+								</Button>
+							</div>
+
+							<div className="relative">
+								<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+								<Input
+									value={paletteSearch}
+									onChange={(event) => setPaletteSearch(event.target.value)}
+									placeholder="Buscar bloco… (ex.: pix, dm, tag)"
+									aria-label="Buscar bloco"
+									className="h-10 pr-9 pl-9 text-sm"
+								/>
+								{paletteSearch && (
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon"
+										className="absolute top-1/2 right-1 size-8 -translate-y-1/2"
+										onClick={() => setPaletteSearch("")}
+										aria-label="Limpar busca"
+									>
+										<X className="size-4" />
+									</Button>
+								)}
+							</div>
+
+							<div
+								className="flex flex-wrap gap-1.5"
+								role="tablist"
+								aria-label="Filtrar blocos por canal"
+							>
+								{PALETTE_TABS.map((tab) => {
+									const active = paletteTab === tab.id;
+									const style =
+										tab.id === "todos" ? null : channelStyles[tab.id];
 									return (
 										<Button
-											key={item.type}
+											key={tab.id}
 											type="button"
-											variant="ghost"
-											className="group/palette h-9 justify-start gap-2 rounded-lg border border-border/70 bg-background/70 px-2.5 text-xs shadow-xs hover:bg-muted"
-											draggable={canEdit}
-											disabled={!canEdit}
-											onDragStart={(e) => handlePaletteDragStart(e, item.type)}
-											onClick={() => handleAddNode(item.type)}
+											role="tab"
+											aria-selected={active}
+											variant="outline"
+											size="sm"
+											className={cn(
+												"h-8 gap-1.5 rounded-full px-2.5 text-[13px]",
+												active &&
+													(style
+														? cn(style.badge, "font-semibold")
+														: "border-foreground bg-foreground font-semibold text-background hover:bg-foreground/90 hover:text-background"),
+											)}
+											onClick={() => setPaletteTab(tab.id)}
 										>
-											<GripVertical className="size-3.5 shrink-0 cursor-grab text-muted-foreground/30 group-hover/palette:text-muted-foreground/60" />
-											<span
-												className={cn(
-													"flex size-5 items-center justify-center rounded-md",
-													accent.chip,
-												)}
-											>
-												<item.icon className={cn("size-3", accent.icon)} />
+											{style && (
+												<span
+													className={cn("size-2 rounded-full", style.dot)}
+												/>
+											)}
+											{tab.label}
+											<span className="text-[11px] opacity-70">
+												{paletteCounts[tab.id]}
 											</span>
-											<span className="truncate">{item.label}</span>
 										</Button>
 									);
 								})}
 							</div>
-						))}
-					</CardContent>
-				</Card>
 
-				<Card className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-none border-0 bg-muted/20">
+							{filteredPaletteCount === 0 ? (
+								<div className="flex flex-col items-center gap-2 rounded-xl border border-dashed px-4 py-8 text-center">
+									<p className="text-sm">
+										Nenhum bloco encontrado
+										{paletteSearch ? (
+											<>
+												{" "}
+												para “<strong>{paletteSearch}</strong>”
+											</>
+										) : null}
+										.
+									</p>
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										className="h-9 text-sm"
+										onClick={() => {
+											setPaletteSearch("");
+											setPaletteTab("todos");
+										}}
+									>
+										Limpar busca e filtro
+									</Button>
+								</div>
+							) : (
+								filteredPalette.map((cat) => (
+									<div key={cat.label} className="flex flex-col gap-1.5">
+										<p className="px-1 font-semibold text-muted-foreground text-xs uppercase tracking-wide">
+											{cat.label}
+										</p>
+										{cat.items.map((item) => {
+											const channel = getChannelForNodeType(item.type);
+											const style = channelStyles[channel];
+											return (
+												<Button
+													key={item.type}
+													type="button"
+													variant="ghost"
+													className="group/palette h-auto min-h-14 justify-start gap-2.5 whitespace-normal rounded-xl border border-border bg-background px-2.5 py-2 text-left shadow-xs hover:bg-muted"
+													draggable={canEdit}
+													disabled={!canEdit}
+													onDragStart={(e) =>
+														handlePaletteDragStart(e, item.type)
+													}
+													onClick={() => handleAddNode(item.type)}
+													title={`Adicionar: ${item.label} (${flowChannelLabels[channel]})`}
+												>
+													<GripVertical className="size-4 shrink-0 cursor-grab text-muted-foreground/40 group-hover/palette:text-muted-foreground/70" />
+													<span
+														className={cn(
+															"flex size-9 shrink-0 items-center justify-center rounded-lg border",
+															style.chip,
+														)}
+													>
+														<item.icon
+															className={cn("size-[18px]", style.icon)}
+														/>
+													</span>
+													<span className="min-w-0 flex-1">
+														<span className="block font-medium text-sm leading-tight">
+															{item.label}
+														</span>
+														<span className="mt-0.5 line-clamp-2 block font-normal text-muted-foreground text-xs leading-snug">
+															{paletteDescriptions[item.type]}
+														</span>
+													</span>
+													<span
+														className={cn(
+															"size-2 shrink-0 rounded-full",
+															style.dot,
+														)}
+														title={flowChannelLabels[channel]}
+													/>
+												</Button>
+											);
+										})}
+									</div>
+								))
+							)}
+						</CardContent>
+					</Card>
+				)}
+
+				<Card className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-none border-0 bg-muted/20">
 					<CardContent className="h-full min-h-0 flex-1 p-0">
 						<ReactFlow
 							className="size-full"
@@ -1082,100 +1370,201 @@ function FlowEditor() {
 							onConnect={onConnect}
 							onNodeClick={onNodeClick}
 							onPaneClick={onPaneClick}
-							onInit={setReactFlowInstance}
+							onInit={(instance) => {
+								setReactFlowInstance(instance);
+								// Enquadra o fluxo inteiro ao abrir (sem zoom exagerado).
+								requestAnimationFrame(() => {
+									void instance.fitView({
+										padding: 0.25,
+										maxZoom: 1,
+										duration: 0,
+									});
+								});
+							}}
 							onDrop={handleCanvasDrop}
 							onDragOver={handleCanvasDragOver}
 							nodeTypes={nodeTypes}
 							fitView
-							fitViewOptions={{ padding: 0.2 }}
+							fitViewOptions={{ padding: 0.25, maxZoom: 1 }}
+							minZoom={0.1}
+							maxZoom={2}
+							defaultEdgeOptions={{
+								type: "smoothstep",
+								interactionWidth: 24,
+								style: { strokeWidth: 2.5 },
+							}}
+							connectionLineStyle={{ strokeWidth: 2.5 }}
+							panOnDrag
+							zoomOnPinch
 							deleteKeyCode={null}
 							proOptions={{ hideAttribution: true }}
 						>
-							<Background variant={BackgroundVariant.Dots} gap={24} size={1} />
+							<Background
+								variant={BackgroundVariant.Dots}
+								gap={24}
+								size={1.5}
+							/>
 							<Controls
 								position="bottom-left"
 								showInteractive={false}
-								className="flow-controls"
+								className="flow-controls !m-3 [&_.react-flow__controls-button]:!size-10 [&_.react-flow__controls-button_svg]:!size-5"
 							/>
-							<MiniMap
-								position="bottom-right"
-								pannable
-								zoomable
-								maskColor="rgb(0 0 0 / 0.08)"
-								nodeColor={() => "var(--primary)"}
-								nodeStrokeColor={() => "var(--background)"}
-								className="flow-minimap"
-							/>
+							{showMinimap && (
+								<MiniMap
+									position="bottom-right"
+									pannable
+									zoomable
+									style={{ width: 148, height: 96 }}
+									maskColor="rgb(0 0 0 / 0.08)"
+									nodeColor={(node) =>
+										channelStyles[
+											getChannelForNodeType(
+												node.type,
+												(node.data as { triggerKind?: string })?.triggerKind,
+											)
+										].minimapColor
+									}
+									nodeStrokeColor={() => "var(--background)"}
+									nodeStrokeWidth={2}
+									className="flow-minimap !m-3 max-w-[40vw]"
+								/>
+							)}
 						</ReactFlow>
 					</CardContent>
+
+					{/* Ferramentas do canvas: enquadrar, minimapa e configuração */}
+					<div className="absolute top-3 right-3 z-10 flex flex-wrap justify-end gap-1.5">
+						{!configOpen && (
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								className="h-9 gap-1.5 bg-background/95 px-3 text-sm shadow-md backdrop-blur"
+								onClick={() => setConfigOpen(true)}
+							>
+								<SlidersHorizontal className="size-4" />
+								{selectedNode ? "Configurar bloco" : "Configuração"}
+								{graphDiagnostics.length > 0 && (
+									<span className="flex size-5 items-center justify-center rounded-full bg-destructive font-bold text-[11px] text-white">
+										{graphDiagnostics.length}
+									</span>
+								)}
+							</Button>
+						)}
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							className="h-9 gap-1.5 bg-background/95 px-3 text-sm shadow-md backdrop-blur"
+							onClick={() =>
+								void reactFlowInstance?.fitView({
+									padding: 0.25,
+									maxZoom: 1,
+									duration: 300,
+								})
+							}
+							title="Enquadrar o fluxo inteiro na tela"
+						>
+							<Maximize className="size-4" />
+							<span className="hidden sm:inline">Enquadrar</span>
+						</Button>
+						<Button
+							type="button"
+							variant={showMinimap ? "secondary" : "outline"}
+							size="sm"
+							className="h-9 gap-1.5 bg-background/95 px-3 text-sm shadow-md backdrop-blur"
+							onClick={() => setShowMinimap((show) => !show)}
+							aria-pressed={showMinimap}
+							title={showMinimap ? "Ocultar minimapa" : "Mostrar minimapa"}
+						>
+							<MapIcon className="size-4" />
+							<span className="hidden sm:inline">Minimapa</span>
+						</Button>
+					</div>
 				</Card>
 
-				<Card className="w-80 shrink-0 overflow-y-auto rounded-none border-0 border-l bg-card/80">
-					<CardContent className="p-0">
-						{graphDiagnostics.length > 0 && (
-							<div className="flex flex-col gap-2 border-b p-3">
-								<div className="flex items-center gap-2 font-medium text-destructive text-xs">
-									<AlertTriangle className="size-3.5" />
-									Problemas no fluxo ({graphDiagnostics.length})
-								</div>
-								{graphDiagnostics.map((diagnostic, index) => (
-									<div
-										key={`${diagnostic.issueCode}-${diagnostic.edgeId ?? diagnostic.nodeId}-${index}`}
-										className="flex flex-col gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-2"
-									>
-										<p className="text-[11px] leading-relaxed">
-											{diagnostic.message}
-										</p>
-										{diagnostic.missingHandles?.length ? (
-											<p className="text-[10px] text-muted-foreground">
-												Faltando: {diagnostic.missingHandles.join(", ")}
+				{configOpen && (
+					<Card className="absolute inset-y-0 right-0 z-30 flex w-[min(92vw,360px)] shrink-0 flex-col overflow-hidden rounded-none border-0 border-l bg-card shadow-2xl md:static md:z-auto md:w-[340px] md:shadow-none">
+						<div className="flex shrink-0 items-center justify-between border-b px-3.5 py-2 md:hidden">
+							<p className="font-semibold text-sm">Configuração do bloco</p>
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon"
+								className="size-9"
+								onClick={() => setConfigOpen(false)}
+								aria-label="Fechar configuração do bloco"
+							>
+								<X className="size-5" />
+							</Button>
+						</div>
+						<CardContent className="min-h-0 flex-1 overflow-y-auto p-0">
+							{graphDiagnostics.length > 0 && (
+								<div className="flex flex-col gap-2 border-b p-3.5">
+									<div className="flex items-center gap-2 font-semibold text-destructive text-sm">
+										<AlertTriangle className="size-4" />
+										Problemas no fluxo ({graphDiagnostics.length})
+									</div>
+									{graphDiagnostics.map((diagnostic, index) => (
+										<div
+											key={`${diagnostic.issueCode}-${diagnostic.edgeId ?? diagnostic.nodeId}-${index}`}
+											className="flex flex-col gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-2.5"
+										>
+											<p className="text-[13px] leading-relaxed">
+												{diagnostic.message}
 											</p>
-										) : null}
-										<div className="flex gap-1">
-											<Button
-												type="button"
-												variant="outline"
-												size="xs"
-												onClick={() => focusDiagnostic(diagnostic)}
-											>
-												Focar
-											</Button>
-											{diagnostic.edgeId && (
+											{diagnostic.missingHandles?.length ? (
+												<p className="text-muted-foreground text-xs">
+													Faltando: {diagnostic.missingHandles.join(", ")}
+												</p>
+											) : null}
+											<div className="flex gap-1.5">
 												<Button
 													type="button"
 													variant="outline"
-													size="xs"
-													className="text-destructive"
-													onClick={() => {
-														if (diagnostic.edgeId) {
-															removeDiagnosticEdge(diagnostic.edgeId);
-														}
-													}}
+													size="sm"
+													className="h-8 text-[13px]"
+													onClick={() => focusDiagnostic(diagnostic)}
 												>
-													Excluir ligação
+													Focar
 												</Button>
-											)}
+												{diagnostic.edgeId && (
+													<Button
+														type="button"
+														variant="outline"
+														size="sm"
+														className="h-8 text-[13px] text-destructive"
+														onClick={() => {
+															if (diagnostic.edgeId) {
+																removeDiagnosticEdge(diagnostic.edgeId);
+															}
+														}}
+													>
+														Excluir ligação
+													</Button>
+												)}
+											</div>
 										</div>
-									</div>
-								))}
-								<p className="text-[10px] text-muted-foreground">
-									Reconecte as saídas faltantes manualmente a partir da saída da
-									opção destacada.
-								</p>
-							</div>
-						)}
-						<NodeConfigPanel
-							node={selectedNode}
-							flowId={flowId}
-							deviceId={flow.deviceId}
-							canRotateWebhookToken={flow.accessCapability === "owner"}
-							allNodes={nodes}
-							edges={edges}
-							onUpdate={updateNodeData}
-							onDelete={deleteNode}
-						/>
-					</CardContent>
-				</Card>
+									))}
+									<p className="text-muted-foreground text-xs">
+										Reconecte as saídas faltantes manualmente a partir da saída
+										da opção destacada.
+									</p>
+								</div>
+							)}
+							<NodeConfigPanel
+								node={selectedNode}
+								flowId={flowId}
+								deviceId={flow.deviceId}
+								canRotateWebhookToken={flow.accessCapability === "owner"}
+								allNodes={nodes}
+								edges={edges}
+								onUpdate={updateNodeData}
+								onDelete={deleteNode}
+							/>
+						</CardContent>
+					</Card>
+				)}
 			</div>
 		</div>
 	);
@@ -1234,9 +1623,9 @@ function DeployDialog({
 		<Dialog open={open} onOpenChange={setOpen}>
 			<DialogTrigger
 				disabled={disabled}
-				className={cn(buttonVariants({ size: "sm" }), "h-7 text-xs")}
+				className={cn(buttonVariants({ size: "sm" }), "h-9 px-3.5 text-sm")}
 			>
-				<Play className="size-3.5" />
+				<Play className="size-4" />
 				Publicar
 			</DialogTrigger>
 			<DialogContent>

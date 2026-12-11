@@ -94,14 +94,14 @@ function Field({
 }) {
 	return (
 		<div className="flex flex-col gap-1">
-			<span className="text-[10px] text-muted-foreground">{label}</span>
+			<span className="font-medium text-foreground/75 text-xs">{label}</span>
 			{children}
 		</div>
 	);
 }
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
-	return <h4 className="font-medium text-[10px]">{children}</h4>;
+	return <h4 className="font-semibold text-sm">{children}</h4>;
 }
 
 function parseKeywordTokens(value: string) {
@@ -3614,8 +3614,8 @@ export function NodeConfigPanel({
 }: NodeConfigPanelProps) {
 	if (!node) {
 		return (
-			<div className="flex h-full items-center justify-center text-muted-foreground text-xs">
-				Selecione um bloco para editar
+			<div className="flex h-full items-center justify-center p-6 text-center text-muted-foreground text-sm">
+				Selecione um bloco no canvas para editar as propriedades dele.
 			</div>
 		);
 	}
@@ -3687,7 +3687,7 @@ export function NodeConfigPanel({
 	}
 
 	return (
-		<div className="flex flex-col gap-3 p-3">
+		<div className="flex flex-col gap-3.5 p-4">
 			<SectionTitle>Propriedades do bloco</SectionTitle>
 			{!isTriggerNode && (
 				<Field label="Rótulo">
@@ -3706,7 +3706,7 @@ export function NodeConfigPanel({
 					<Button
 						variant="outline"
 						size="sm"
-						className="mt-1 h-7 text-destructive text-xs"
+						className="mt-1 h-9 text-destructive text-sm"
 						onClick={() => onDelete(node.id)}
 					>
 						<Trash2 className="size-3" />

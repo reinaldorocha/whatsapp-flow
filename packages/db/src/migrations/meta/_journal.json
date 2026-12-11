@@ -78,6 +78,13 @@
 			"when": 1797021108724,
 			"tag": "0010_campanhas",
 			"breakpoints": true
+		},
+		{
+			"idx": 11,
+			"version": "7",
+			"when": 1797022802171,
+			"tag": "0011_caixa_whatsapp_origem",
+			"breakpoints": true
 		}
 	]
 }

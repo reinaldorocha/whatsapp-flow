@@ -9,6 +9,7 @@ import {
 	useReactFlow,
 } from "@xyflow/react";
 import {
+	AlertTriangle,
 	Camera,
 	Clock,
 	File,
@@ -353,6 +354,8 @@ export function getInteractiveOptionHandles(
 
 // ── Node Visual Components ───────────────────────────────────────
 
+// Legado: a cor atual vem do canal (channelStyles). Mantido para
+// compatibilidade com quem ainda importa este mapa.
 export const categoryAccents: Record<
 	NodeCategory,
 	{ accent: string; chip: string; icon: string }
@@ -389,20 +392,188 @@ export const categoryAccents: Record<
 	},
 };
 
+// ── Canal de cada bloco (cor consistente no bloco e na paleta) ───
+// WhatsApp = verde, Instagram = rosa/magenta, E-mail = azul,
+// Lógica/dados = neutro. O gatilho assume a cor do canal dele
+// (palavra-chave/qualquer mensagem = WhatsApp; comentário/DM/story =
+// Instagram; webhook/agendamento = neutro).
+
+export type FlowChannel = "whatsapp" | "instagram" | "email" | "logica";
+
+export const flowChannelLabels: Record<FlowChannel, string> = {
+	whatsapp: "WhatsApp",
+	instagram: "Instagram",
+	email: "E-mail",
+	logica: "Lógica e dados",
+};
+
+/** Classificação de cada tipo de bloco por canal (só visual/paleta). */
+export const nodeChannelByType: Record<FlowNodeData["nodeType"], FlowChannel> =
+	{
+		// O gatilho é resolvido pelo triggerKind em getNodeChannel.
+		trigger: "logica",
+		// WhatsApp: mensagens, mídia, interativos e encaminhar.
+		"send-text": "whatsapp",
+		"send-image": "whatsapp",
+		"send-video": "whatsapp",
+		"send-audio": "whatsapp",
+		"send-document": "whatsapp",
+		"send-location": "whatsapp",
+		"send-reaction": "whatsapp",
+		"send-template": "whatsapp",
+		"send-sticker": "whatsapp",
+		"send-contact-card": "whatsapp",
+		"send-link-preview": "whatsapp",
+		"send-button": "whatsapp",
+		"send-list": "whatsapp",
+		"send-quick-reply": "whatsapp",
+		"send-poll": "whatsapp",
+		"send-cta-buttons": "whatsapp",
+		forward: "whatsapp",
+		// Instagram: todos os blocos ig-* (inclusive o portão de seguidor).
+		"ig-send-dm": "instagram",
+		"ig-private-reply": "instagram",
+		"ig-reply-comment": "instagram",
+		"ig-public-reply": "instagram",
+		"ig-button-message": "instagram",
+		"ig-quick-replies": "instagram",
+		"ig-link": "instagram",
+		"ig-send-media": "instagram",
+		"ig-send-reaction": "instagram",
+		"ig-connect-flow": "instagram",
+		"ig-follower-condition": "instagram",
+		// E-mail.
+		"send-email": "email",
+		// Lógica e dados: condições, espera, variáveis, tags, webhook e fim
+		// valem para qualquer canal, por isso ficam neutros.
+		condition: "logica",
+		"tag-condition": "logica",
+		delay: "logica",
+		"set-variable": "logica",
+		"wait-for-reply": "logica",
+		random: "logica",
+		"add-tag": "logica",
+		"remove-tag": "logica",
+		"webhook-call": "logica",
+		end: "logica",
+	};
+
+export function getNodeChannel(data: FlowNodeData): FlowChannel {
+	if (data.nodeType === "trigger") {
+		switch ((data as TriggerNodeData).triggerKind) {
+			case "keyword":
+			case "any_message":
+				return "whatsapp";
+			case "instagram_comment":
+			case "instagram_dm":
+			case "instagram_story":
+				return "instagram";
+			default:
+				return "logica";
+		}
+	}
+	return nodeChannelByType[data.nodeType] ?? "logica";
+}
+
+/** Canal de um tipo solto (paleta/minimapa), sem os dados do bloco. */
+export function getChannelForNodeType(
+	type: string | undefined,
+	triggerKind?: string,
+): FlowChannel {
+	if (type === "trigger") {
+		if (triggerKind === "keyword" || triggerKind === "any_message")
+			return "whatsapp";
+		if (triggerKind?.startsWith("instagram")) return "instagram";
+		return "logica";
+	}
+	return nodeChannelByType[type as FlowNodeData["nodeType"]] ?? "logica";
+}
+
+export interface ChannelStyle {
+	/** Barra de destaque do bloco. */
+	accent: string;
+	/** Fundo do cabeçalho do bloco. */
+	header: string;
+	/** Fundo/borda do quadradinho do ícone. */
+	chip: string;
+	/** Cor do ícone. */
+	icon: string;
+	/** Selo com o nome do canal. */
+	badge: string;
+	/** Borda + anel quando o bloco está selecionado. */
+	selected: string;
+	/** Bolinha de cor (abas da paleta). */
+	dot: string;
+	/** Ponto de conexão (handle). */
+	handle: string;
+	/** Cor do bloco no minimapa. */
+	minimapColor: string;
+}
+
+export const channelStyles: Record<FlowChannel, ChannelStyle> = {
+	whatsapp: {
+		accent: "bg-emerald-500",
+		header: "bg-emerald-500/10",
+		chip: "border-emerald-500/40 bg-emerald-500/15",
+		icon: "text-emerald-700 dark:text-emerald-300",
+		badge:
+			"border-emerald-600/30 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200",
+		selected: "border-emerald-500 ring-4 ring-emerald-500/25",
+		dot: "bg-emerald-500",
+		handle: "!border-emerald-600 hover:!bg-emerald-500",
+		minimapColor: "#059669",
+	},
+	instagram: {
+		accent: "bg-gradient-to-r from-fuchsia-500 to-pink-500",
+		header: "bg-fuchsia-500/10",
+		chip: "border-fuchsia-500/40 bg-fuchsia-500/15",
+		icon: "text-fuchsia-700 dark:text-fuchsia-300",
+		badge:
+			"border-fuchsia-600/30 bg-fuchsia-500/15 text-fuchsia-800 dark:text-fuchsia-200",
+		selected: "border-fuchsia-500 ring-4 ring-fuchsia-500/25",
+		dot: "bg-fuchsia-500",
+		handle: "!border-fuchsia-600 hover:!bg-fuchsia-500",
+		minimapColor: "#c026d3",
+	},
+	email: {
+		accent: "bg-blue-500",
+		header: "bg-blue-500/10",
+		chip: "border-blue-500/40 bg-blue-500/15",
+		icon: "text-blue-700 dark:text-blue-300",
+		badge: "border-blue-600/30 bg-blue-500/15 text-blue-800 dark:text-blue-200",
+		selected: "border-blue-500 ring-4 ring-blue-500/25",
+		dot: "bg-blue-500",
+		handle: "!border-blue-600 hover:!bg-blue-500",
+		minimapColor: "#2563eb",
+	},
+	logica: {
+		accent: "bg-zinc-400 dark:bg-zinc-500",
+		header: "bg-zinc-500/10",
+		chip: "border-zinc-400/50 bg-zinc-500/10",
+		icon: "text-zinc-700 dark:text-zinc-200",
+		badge: "border-zinc-500/30 bg-zinc-500/10 text-zinc-700 dark:text-zinc-200",
+		selected: "border-zinc-500 ring-4 ring-zinc-500/25",
+		dot: "bg-zinc-400",
+		handle: "!border-zinc-500 hover:!bg-zinc-400",
+		minimapColor: "#71717a",
+	},
+};
+
 function BaseFlowNode({
 	data,
 	selected,
 	icon: Icon,
-	category,
 	children,
 }: {
 	data: FlowNodeData;
 	selected: boolean;
 	icon: LucideIcon;
+	/** Mantido por compatibilidade; a cor vem do canal do bloco. */
 	category: NodeCategory;
 	children?: React.ReactNode;
 }) {
-	const c = categoryAccents[category];
+	const channel = getNodeChannel(data);
+	const c = channelStyles[channel];
 	const { deleteElements } = useReactFlow();
 	const isTrigger = data.category === "trigger";
 	const isCondition =
@@ -411,60 +582,94 @@ function BaseFlowNode({
 		data.nodeType === "ig-follower-condition";
 	const isEnd = data.nodeType === "end" || data.nodeType === "ig-connect-flow";
 	const optionHandles = getInteractiveOptionHandles(data);
+	// Marcado só na exibição (displayNodes do editor), nunca é salvo.
+	const hasError = Boolean(
+		(data as FlowNodeData & { __diagnostic?: boolean }).__diagnostic,
+	);
+	const handleClass = cn("flow-node-handle !size-4 !border-[3px]", c.handle);
 
 	return (
-		<div
-			className={cn(
-				"group relative flex min-w-56 flex-col overflow-visible rounded-2xl border border-border/80 bg-card text-card-foreground text-xs shadow-sm ring-1 ring-foreground/5 transition-all hover:border-border hover:shadow-md",
-				selected && "border-primary/60 shadow-md ring-2 ring-primary/15",
-			)}
-		>
+		<div className="group relative w-[280px]" title={data.label}>
 			{!isTrigger && (
 				<Handle
 					type="target"
 					position={Position.Left}
-					className="flow-node-handle"
+					className={handleClass}
 				/>
 			)}
 
-			<div className="flex items-center gap-2 border-b bg-muted/20 px-2.5 py-2">
-				<span
+			<div
+				className={cn(
+					"flex flex-col overflow-hidden rounded-2xl border-2 border-border bg-card text-card-foreground shadow-md transition-shadow hover:shadow-lg",
+					selected && cn(c.selected, "shadow-xl"),
+					hasError && "border-destructive ring-4 ring-destructive/25",
+				)}
+			>
+				<div
 					className={cn(
-						"flex size-7 shrink-0 items-center justify-center rounded-lg border bg-background shadow-xs",
-						c.chip,
+						"flex items-start gap-3 border-b px-3.5 py-3",
+						c.header,
 					)}
 				>
-					<Icon className={cn("size-3.5", c.icon)} />
-				</span>
-				<span className="min-w-0 flex-1 truncate font-medium">
-					{data.label}
-				</span>
-				{!isTrigger && (
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon-xs"
-						className="nodrag size-6 opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 data-[state=open]:opacity-100"
-						onClick={(event) => {
-							event.stopPropagation();
-							deleteElements({ nodes: [{ id: data.id }] });
-						}}
-						aria-label="Excluir bloco"
+					<span
+						className={cn(
+							"flex size-10 shrink-0 items-center justify-center rounded-xl border bg-background shadow-xs",
+							c.chip,
+						)}
 					>
-						<Trash2 className="size-3" />
-					</Button>
-				)}
-			</div>
-
-			<div className="flex min-h-9 flex-col gap-1.5 px-3 py-2.5">
-				{children ?? (
-					<span className="text-[10px] text-muted-foreground">
-						Configure esta etapa no painel ao lado.
+						<Icon className={cn("size-5", c.icon)} />
 					</span>
-				)}
+					<span className="min-w-0 flex-1">
+						<span className="line-clamp-2 block font-semibold text-sm leading-snug">
+							{data.label}
+						</span>
+						<span className="mt-1 flex flex-wrap items-center gap-1">
+							<span
+								className={cn(
+									"inline-flex items-center gap-1 rounded-full border px-1.5 py-px font-semibold text-[10px] uppercase tracking-wide",
+									c.badge,
+								)}
+							>
+								<span className={cn("size-1.5 rounded-full", c.dot)} />
+								{flowChannelLabels[channel]}
+							</span>
+							{hasError && (
+								<span className="inline-flex items-center gap-1 rounded-full border border-destructive/40 bg-destructive/10 px-1.5 py-px font-semibold text-[10px] text-destructive uppercase tracking-wide">
+									<AlertTriangle className="size-3" />
+									Verificar
+								</span>
+							)}
+						</span>
+					</span>
+					{!isTrigger && (
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon-sm"
+							className="nodrag size-8 shrink-0 text-muted-foreground opacity-70 transition-opacity hover:bg-destructive/10 hover:text-destructive hover:opacity-100 focus-visible:opacity-100"
+							onClick={(event) => {
+								event.stopPropagation();
+								deleteElements({ nodes: [{ id: data.id }] });
+							}}
+							aria-label={`Excluir bloco ${data.label}`}
+							title="Excluir bloco"
+						>
+							<Trash2 className="size-4" />
+						</Button>
+					)}
+				</div>
+
+				<div className="flex min-h-[52px] flex-col justify-center gap-1.5 px-3.5 py-3">
+					{children ?? (
+						<span className="text-[13px] text-foreground/75 leading-snug">
+							Configure esta etapa no painel ao lado.
+						</span>
+					)}
+				</div>
+
+				<div className={cn("h-1.5 w-full", c.accent)} />
 			</div>
 
-			<div className={cn("absolute inset-x-4 bottom-0 h-px", c.accent)} />
 			{isCondition ? (
 				<>
 					<Handle
@@ -472,19 +677,19 @@ function BaseFlowNode({
 						type="source"
 						position={Position.Right}
 						style={{ top: "38%" }}
-						className="flow-node-handle"
+						className={handleClass}
 					/>
 					<Handle
 						id="false"
 						type="source"
 						position={Position.Right}
 						style={{ top: "68%" }}
-						className="flow-node-handle"
+						className={handleClass}
 					/>
-					<span className="absolute top-[30%] -right-8 rounded-md border bg-background px-1 text-[9px] text-muted-foreground shadow-xs">
+					<span className="absolute top-[38%] -right-12 -translate-y-1/2 rounded-full border border-emerald-600/40 bg-emerald-500/15 px-2 py-0.5 font-bold text-emerald-800 text-xs shadow-xs dark:text-emerald-200">
 						sim
 					</span>
-					<span className="absolute top-[60%] -right-9 rounded-md border bg-background px-1 text-[9px] text-muted-foreground shadow-xs">
+					<span className="absolute top-[68%] -right-12 -translate-y-1/2 rounded-full border border-rose-600/40 bg-rose-500/15 px-2 py-0.5 font-bold text-rose-800 text-xs shadow-xs dark:text-rose-200">
 						não
 					</span>
 				</>
@@ -501,11 +706,11 @@ function BaseFlowNode({
 								type="source"
 								position={Position.Right}
 								style={{ top: `${top}%` }}
-								className="flow-node-handle"
+								className={handleClass}
 							/>
 							<span
-								className="absolute -right-24 max-w-20 truncate rounded-md border bg-background px-1 text-[9px] text-muted-foreground shadow-xs"
-								style={{ top: `calc(${top}% - 8px)` }}
+								className="absolute -right-36 max-w-32 -translate-y-1/2 truncate rounded-full border bg-background/95 px-2 py-0.5 font-medium text-foreground/85 text-xs shadow-xs"
+								style={{ top: `${top}%` }}
 								title={option.label}
 							>
 								{option.index}. {option.label}
@@ -518,7 +723,7 @@ function BaseFlowNode({
 					<Handle
 						type="source"
 						position={Position.Right}
-						className="flow-node-handle"
+						className={handleClass}
 					/>
 				)
 			)}
@@ -600,7 +805,9 @@ export function TriggerNode({ data, selected }: NodeProps) {
 			icon={triggerIcon()}
 			category="trigger"
 		>
-			<span className="text-[10px] text-muted-foreground">{summary()}</span>
+			<span className="break-words text-[13px] text-foreground/75 leading-snug">
+				{summary()}
+			</span>
 		</BaseFlowNode>
 	);
 }
@@ -611,7 +818,7 @@ export function SendTextNode({ data, selected }: NodeProps) {
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={Send} category="message">
 			{d.text && (
-				<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+				<span className="line-clamp-2 break-words text-[13px] text-foreground/75 leading-snug">
 					"{d.text}"
 				</span>
 			)}
@@ -624,7 +831,9 @@ export function SendImageNode({ data, selected }: NodeProps) {
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={Image} category="media">
 			{d.mediaUrl && (
-				<span className="text-[10px] text-muted-foreground">{d.mediaUrl}</span>
+				<span className="break-words text-[13px] text-foreground/75 leading-snug">
+					{d.mediaUrl}
+				</span>
 			)}
 		</BaseFlowNode>
 	);
@@ -635,7 +844,9 @@ export function SendVideoNode({ data, selected }: NodeProps) {
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={Video} category="media">
 			{d.mediaUrl && (
-				<span className="text-[10px] text-muted-foreground">{d.mediaUrl}</span>
+				<span className="break-words text-[13px] text-foreground/75 leading-snug">
+					{d.mediaUrl}
+				</span>
 			)}
 		</BaseFlowNode>
 	);
@@ -646,7 +857,9 @@ export function SendAudioNode({ data, selected }: NodeProps) {
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={Music} category="media">
 			{d.mediaUrl && (
-				<span className="text-[10px] text-muted-foreground">{d.mediaUrl}</span>
+				<span className="break-words text-[13px] text-foreground/75 leading-snug">
+					{d.mediaUrl}
+				</span>
 			)}
 		</BaseFlowNode>
 	);
@@ -657,7 +870,9 @@ export function SendDocumentNode({ data, selected }: NodeProps) {
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={File} category="media">
 			{d.fileName && (
-				<span className="text-[10px] text-muted-foreground">{d.fileName}</span>
+				<span className="break-words text-[13px] text-foreground/75 leading-snug">
+					{d.fileName}
+				</span>
 			)}
 		</BaseFlowNode>
 	);
@@ -668,7 +883,9 @@ export function SendLocationNode({ data, selected }: NodeProps) {
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={MapPin} category="media">
 			{d.address && (
-				<span className="text-[10px] text-muted-foreground">{d.address}</span>
+				<span className="break-words text-[13px] text-foreground/75 leading-snug">
+					{d.address}
+				</span>
 			)}
 		</BaseFlowNode>
 	);
@@ -683,7 +900,7 @@ export function SendReactionNode({ data, selected }: NodeProps) {
 			icon={ThumbsUp}
 			category="message"
 		>
-			{d.emoji && <span className="text-[10px]">{d.emoji}</span>}
+			{d.emoji && <span className="text-lg leading-none">{d.emoji}</span>}
 		</BaseFlowNode>
 	);
 }
@@ -698,7 +915,7 @@ export function SendTemplateNode({ data, selected }: NodeProps) {
 			category="message"
 		>
 			{d.templateName && (
-				<span className="text-[10px] text-muted-foreground">
+				<span className="break-words text-[13px] text-foreground/75 leading-snug">
 					{d.templateName} · {d.languageCode ?? "en_US"}
 				</span>
 			)}
@@ -729,11 +946,11 @@ export function SendButtonNode({ data, selected }: NodeProps) {
 			category="interactive"
 		>
 			{d.bodyText && (
-				<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+				<span className="line-clamp-2 break-words text-[13px] text-foreground/75 leading-snug">
 					"{d.bodyText}"
 				</span>
 			)}
-			<span className="text-[10px] text-muted-foreground">
+			<span className="break-words text-[13px] text-foreground/75 leading-snug">
 				{getWaitSummary(d)}
 			</span>
 		</BaseFlowNode>
@@ -749,10 +966,10 @@ export function SendListNode({ data, selected }: NodeProps) {
 			icon={List}
 			category="interactive"
 		>
-			<span className="text-[10px] text-muted-foreground">
+			<span className="break-words text-[13px] text-foreground/75 leading-snug">
 				{d.sections?.length ?? 0} seções
 			</span>
-			<span className="text-[10px] text-muted-foreground">
+			<span className="break-words text-[13px] text-foreground/75 leading-snug">
 				{getWaitSummary(d)}
 			</span>
 		</BaseFlowNode>
@@ -768,10 +985,10 @@ export function SendQuickReplyNode({ data, selected }: NodeProps) {
 			icon={Reply}
 			category="interactive"
 		>
-			<span className="text-[10px] text-muted-foreground">
+			<span className="break-words text-[13px] text-foreground/75 leading-snug">
 				{d.buttons?.length ?? 0} botões
 			</span>
-			<span className="text-[10px] text-muted-foreground">
+			<span className="break-words text-[13px] text-foreground/75 leading-snug">
 				{getWaitSummary(d)}
 			</span>
 		</BaseFlowNode>
@@ -788,11 +1005,11 @@ export function SendPollNode({ data, selected }: NodeProps) {
 			category="interactive"
 		>
 			{d.question && (
-				<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+				<span className="line-clamp-2 break-words text-[13px] text-foreground/75 leading-snug">
 					{d.question}
 				</span>
 			)}
-			<span className="text-[10px] text-muted-foreground">
+			<span className="break-words text-[13px] text-foreground/75 leading-snug">
 				{d.options?.length ?? 0} opções · {getWaitSummary(d)}
 			</span>
 		</BaseFlowNode>
@@ -810,7 +1027,7 @@ export function ConditionNode({ data, selected }: NodeProps) {
 			category="logic"
 		>
 			{d.field && (
-				<span className="text-[10px] text-muted-foreground">
+				<span className="break-words text-[13px] text-foreground/75 leading-snug">
 					{d.field} {d.operator} {d.value}
 				</span>
 			)}
@@ -832,7 +1049,9 @@ export function DelayNode({ data, selected }: NodeProps) {
 					: "Defina o tempo no painel";
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={Clock} category="logic">
-			<span className="text-[10px] text-muted-foreground">{summary}</span>
+			<span className="break-words text-[13px] text-foreground/75 leading-snug">
+				{summary}
+			</span>
 		</BaseFlowNode>
 	);
 }
@@ -842,7 +1061,7 @@ export function SetVariableNode({ data, selected }: NodeProps) {
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={Variable} category="logic">
 			{d.variableName && (
-				<span className="text-[10px] text-muted-foreground">
+				<span className="break-words text-[13px] text-foreground/75 leading-snug">
 					{d.variableName} = {d.variableValue}
 				</span>
 			)}
@@ -860,7 +1079,7 @@ export function WaitForReplyNode({ data, selected }: NodeProps) {
 			icon={MessageCircleReply}
 			category="logic"
 		>
-			<span className="text-[10px] text-muted-foreground">
+			<span className="break-words text-[13px] text-foreground/75 leading-snug">
 				{d.variableName ?? "resposta"} · {d.timeoutMinutes ?? 1440} min
 				{warningCount ? ` · ${warningCount} avisos` : ""}
 			</span>
@@ -872,7 +1091,7 @@ export function RandomNode({ data, selected }: NodeProps) {
 	const d = data as unknown as LogicNodeData;
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={Shuffle} category="logic">
-			<span className="text-[10px] text-muted-foreground">
+			<span className="break-words text-[13px] text-foreground/75 leading-snug">
 				Divisão aleatória
 			</span>
 		</BaseFlowNode>
@@ -885,7 +1104,7 @@ export function ForwardNode({ data, selected }: NodeProps) {
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={Forward} category="action">
 			{d.targetNumber && (
-				<span className="text-[10px] text-muted-foreground">
+				<span className="break-words text-[13px] text-foreground/75 leading-snug">
 					{d.targetNumber}
 				</span>
 			)}
@@ -898,7 +1117,7 @@ export function WebhookCallNode({ data, selected }: NodeProps) {
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={Webhook} category="action">
 			{d.webhookUrl && (
-				<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+				<span className="line-clamp-2 break-words text-[13px] text-foreground/75 leading-snug">
 					{d.webhookMethod} {d.webhookUrl}
 				</span>
 			)}
@@ -915,7 +1134,9 @@ export function EndNode({ data, selected }: NodeProps) {
 			icon={StopCircle}
 			category="action"
 		>
-			<span className="text-[10px] text-muted-foreground">Fim do fluxo</span>
+			<span className="break-words text-[13px] text-foreground/75 leading-snug">
+				Fim do fluxo
+			</span>
 		</BaseFlowNode>
 	);
 }
@@ -924,7 +1145,7 @@ export function TagConditionNode({ data, selected }: NodeProps) {
 	const d = data as unknown as LogicNodeData;
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={Tags} category="logic">
-			<span className="text-[10px] text-muted-foreground">
+			<span className="break-words text-[13px] text-foreground/75 leading-snug">
 				{d.tagName ? `Tem a tag "${d.tagName}"?` : "Defina a tag no painel"}
 			</span>
 		</BaseFlowNode>
@@ -935,7 +1156,7 @@ export function AddTagNode({ data, selected }: NodeProps) {
 	const d = data as unknown as ActionNodeData;
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={Tag} category="action">
-			<span className="text-[10px] text-muted-foreground">
+			<span className="break-words text-[13px] text-foreground/75 leading-snug">
 				{d.tagName ? `Tag: ${d.tagName}` : "Defina a tag no painel"}
 			</span>
 		</BaseFlowNode>
@@ -946,7 +1167,7 @@ export function RemoveTagNode({ data, selected }: NodeProps) {
 	const d = data as unknown as ActionNodeData;
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={TagX} category="action">
-			<span className="text-[10px] text-muted-foreground">
+			<span className="break-words text-[13px] text-foreground/75 leading-snug">
 				{d.tagName ? `Tag: ${d.tagName}` : "Defina a tag no painel"}
 			</span>
 		</BaseFlowNode>
@@ -957,7 +1178,7 @@ export function SendEmailNode({ data, selected }: NodeProps) {
 	const d = data as unknown as ActionNodeData;
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={Mail} category="action">
-			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+			<span className="line-clamp-2 break-words text-[13px] text-foreground/75 leading-snug">
 				{d.emailSubject
 					? `${d.emailTo ? `${d.emailTo} · ` : ""}${d.emailSubject}`
 					: "Defina o e-mail no painel"}
@@ -971,7 +1192,7 @@ export function IgSendDmNode({ data, selected }: NodeProps) {
 	const d = data as unknown as ActionNodeData;
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={Camera} category="action">
-			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+			<span className="line-clamp-2 break-words text-[13px] text-foreground/75 leading-snug">
 				{d.igText ? `"${d.igText}"` : "Defina a DM no painel"}
 			</span>
 		</BaseFlowNode>
@@ -987,7 +1208,7 @@ export function IgReplyCommentNode({ data, selected }: NodeProps) {
 			icon={MessageCircleReply}
 			category="action"
 		>
-			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+			<span className="line-clamp-2 break-words text-[13px] text-foreground/75 leading-snug">
 				{d.igText ? `"${d.igText}"` : "Defina a resposta no painel"}
 			</span>
 		</BaseFlowNode>
@@ -998,7 +1219,7 @@ export function IgSendMediaNode({ data, selected }: NodeProps) {
 	const d = data as unknown as ActionNodeData;
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={Camera} category="action">
-			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+			<span className="line-clamp-2 break-words text-[13px] text-foreground/75 leading-snug">
 				{d.igMediaUrl ?? "Defina a mídia no painel"}
 			</span>
 		</BaseFlowNode>
@@ -1009,7 +1230,7 @@ export function IgFollowerConditionNode({ data, selected }: NodeProps) {
 	const d = data as unknown as LogicNodeData;
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={Camera} category="logic">
-			<span className="text-[10px] text-muted-foreground">
+			<span className="break-words text-[13px] text-foreground/75 leading-snug">
 				Segue o perfil do Instagram?
 			</span>
 		</BaseFlowNode>
@@ -1020,7 +1241,7 @@ export function IgPrivateReplyNode({ data, selected }: NodeProps) {
 	const d = data as unknown as ActionNodeData;
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={Send} category="action">
-			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+			<span className="line-clamp-2 break-words text-[13px] text-foreground/75 leading-snug">
 				{d.igText ? `"${d.igText}"` : "Defina a mensagem privada no painel"}
 			</span>
 		</BaseFlowNode>
@@ -1032,7 +1253,7 @@ export function IgPublicReplyNode({ data, selected }: NodeProps) {
 	const texts = (d.igPublicReplies ?? []).filter((item) => item.trim());
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={Shuffle} category="action">
-			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+			<span className="line-clamp-2 break-words text-[13px] text-foreground/75 leading-snug">
 				{texts.length
 					? `${texts.length} texto(s) · ${d.igPublicReplyMode === "fixed" ? "fixo" : "rotação aleatória"}`
 					: "Defina os textos no painel"}
@@ -1051,7 +1272,7 @@ export function IgButtonMessageNode({ data, selected }: NodeProps) {
 			icon={MousePointerClick}
 			category="action"
 		>
-			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+			<span className="line-clamp-2 break-words text-[13px] text-foreground/75 leading-snug">
 				{d.igText
 					? `"${d.igText}" · ${buttons.length} botão(ões)`
 					: "Defina a mensagem e os botões no painel"}
@@ -1065,7 +1286,7 @@ export function IgQuickRepliesNode({ data, selected }: NodeProps) {
 	const replies = d.igQuickReplies ?? [];
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={Reply} category="action">
-			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+			<span className="line-clamp-2 break-words text-[13px] text-foreground/75 leading-snug">
 				{replies.length
 					? replies.map((reply) => reply.title).join(", ")
 					: "Defina as respostas rápidas no painel"}
@@ -1083,7 +1304,7 @@ export function IgLinkNode({ data, selected }: NodeProps) {
 			icon={LinkIcon}
 			category="action"
 		>
-			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+			<span className="line-clamp-2 break-words text-[13px] text-foreground/75 leading-snug">
 				{d.igButtonUrl ?? "Defina o link no painel"}
 			</span>
 		</BaseFlowNode>
@@ -1094,7 +1315,7 @@ export function IgSendReactionNode({ data, selected }: NodeProps) {
 	const d = data as unknown as ActionNodeData;
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={Heart} category="action">
-			<span className="text-[10px] text-muted-foreground">
+			<span className="break-words text-[13px] text-foreground/75 leading-snug">
 				Reagir com {d.igReactionEmoji || "❤️"} na última DM
 			</span>
 		</BaseFlowNode>
@@ -1110,7 +1331,7 @@ export function IgConnectFlowNode({ data, selected }: NodeProps) {
 			icon={Workflow}
 			category="action"
 		>
-			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+			<span className="line-clamp-2 break-words text-[13px] text-foreground/75 leading-snug">
 				{d.igTargetFlowName
 					? `Pula para: ${d.igTargetFlowName}`
 					: "Escolha o fluxo de destino no painel"}
@@ -1138,7 +1359,7 @@ export function SendCtaButtonsNode({ data, selected }: NodeProps) {
 			icon={MousePointerClick}
 			category="interactive"
 		>
-			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+			<span className="line-clamp-2 break-words text-[13px] text-foreground/75 leading-snug">
 				{buttons.length
 					? buttons
 							.map(
@@ -1149,7 +1370,7 @@ export function SendCtaButtonsNode({ data, selected }: NodeProps) {
 					: "Defina os botões no painel"}
 			</span>
 			{recipientSummary(d) && (
-				<span className="text-[10px] text-muted-foreground">
+				<span className="break-words text-[13px] text-foreground/75 leading-snug">
 					{recipientSummary(d)}
 				</span>
 			)}
@@ -1161,11 +1382,11 @@ export function SendStickerNode({ data, selected }: NodeProps) {
 	const d = data as unknown as MessageNodeData;
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={Sticker} category="media">
-			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+			<span className="line-clamp-2 break-words text-[13px] text-foreground/75 leading-snug">
 				{d.mediaUrl || "Defina a URL da figurinha (.webp)"}
 			</span>
 			{recipientSummary(d) && (
-				<span className="text-[10px] text-muted-foreground">
+				<span className="break-words text-[13px] text-foreground/75 leading-snug">
 					{recipientSummary(d)}
 				</span>
 			)}
@@ -1182,13 +1403,13 @@ export function SendContactCardNode({ data, selected }: NodeProps) {
 			icon={UserRound}
 			category="message"
 		>
-			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+			<span className="line-clamp-2 break-words text-[13px] text-foreground/75 leading-snug">
 				{d.contactName
 					? `${d.contactName} · ${d.contactPhone ?? ""}`
 					: "Defina o contato no painel"}
 			</span>
 			{recipientSummary(d) && (
-				<span className="text-[10px] text-muted-foreground">
+				<span className="break-words text-[13px] text-foreground/75 leading-snug">
 					{recipientSummary(d)}
 				</span>
 			)}
@@ -1205,11 +1426,11 @@ export function SendLinkPreviewNode({ data, selected }: NodeProps) {
 			icon={LinkIcon}
 			category="message"
 		>
-			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+			<span className="line-clamp-2 break-words text-[13px] text-foreground/75 leading-snug">
 				{d.linkUrl || "Defina o link no painel"}
 			</span>
 			{recipientSummary(d) && (
-				<span className="text-[10px] text-muted-foreground">
+				<span className="break-words text-[13px] text-foreground/75 leading-snug">
 					{recipientSummary(d)}
 				</span>
 			)}
@@ -1515,6 +1736,94 @@ export const paletteCategories: PaletteCategory[] = [
 		],
 	},
 ];
+
+/** Descrição curta de cada bloco, exibida na paleta. */
+export const paletteDescriptions: Record<PaletteNodeTypeName, string> = {
+	"send-text": "Mensagem de texto no WhatsApp",
+	"send-template": "Modelo aprovado da Meta (template)",
+	"send-reaction": "Reagir com emoji à mensagem",
+	"send-contact-card": "Enviar um contato (nome e telefone)",
+	"send-link-preview": "Link com prévia (título e descrição)",
+	"send-image": "Imagem com legenda opcional",
+	"send-video": "Vídeo com legenda opcional",
+	"send-audio": "Áudio / mensagem de voz",
+	"send-document": "Arquivo (PDF, planilha etc.)",
+	"send-location": "Localização no mapa",
+	"send-sticker": "Figurinha (.webp)",
+	"send-button": "Botões de resposta (ramifica)",
+	"send-list": "Menu em lista de opções (ramifica)",
+	"send-quick-reply": "Respostas rápidas (ramifica)",
+	"send-poll": "Enquete com opções (ramifica)",
+	"send-cta-buttons": "Botões copiar código / abrir link",
+	condition: "Se… então: saídas sim e não",
+	"tag-condition": "Tem a tag? Saídas sim e não",
+	delay: "Esperar um tempo antes de continuar",
+	"set-variable": "Guardar um valor em variável",
+	"wait-for-reply": "Esperar a resposta do contato",
+	random: "Dividir o caminho aleatoriamente",
+	"ig-send-dm": "Mensagem direta no Instagram",
+	"ig-private-reply": "Responder comentário no privado",
+	"ig-reply-comment": "Responder o comentário publicamente",
+	"ig-public-reply": "Resposta pública com rotação de textos",
+	"ig-button-message": "DM com botões de link/payload (ramifica)",
+	"ig-quick-replies": "Respostas rápidas na DM (ramifica)",
+	"ig-link": "DM com botão de link",
+	"ig-send-media": "Imagem, GIF, áudio ou vídeo na DM",
+	"ig-send-reaction": "Reagir à última DM",
+	"ig-connect-flow": "Pular para outra automação",
+	"ig-follower-condition": "Segue o perfil? Saídas sim e não",
+	"add-tag": "Marcar o contato com uma tag",
+	"remove-tag": "Tirar uma tag do contato",
+	"send-email": "E-mail via SMTP configurado",
+	forward: "Encaminhar para outro número",
+	"webhook-call": "Chamar uma URL externa (API)",
+	end: "Encerrar o fluxo aqui",
+};
+
+/** Termos extras para a busca da paleta (sinônimos em pt-BR). */
+export const paletteSearchKeywords: Partial<
+	Record<PaletteNodeTypeName, string>
+> = {
+	"send-text": "mensagem texto whatsapp",
+	"send-template": "modelo template meta oficial",
+	"send-reaction": "emoji reagir coração",
+	"send-contact-card": "contato vcard telefone",
+	"send-link-preview": "url site previa",
+	"send-image": "foto imagem midia",
+	"send-video": "video midia",
+	"send-audio": "audio voz som midia",
+	"send-document": "arquivo pdf documento anexo",
+	"send-location": "localizacao mapa endereco gps",
+	"send-sticker": "figurinha sticker",
+	"send-button": "botoes opcoes menu",
+	"send-list": "lista menu opcoes",
+	"send-quick-reply": "resposta rapida botoes",
+	"send-poll": "enquete votacao opcoes",
+	"send-cta-buttons": "copiar pix link botao cta",
+	condition: "se entao condicao sim nao",
+	"tag-condition": "tag etiqueta condicao sim nao",
+	delay: "aguardar esperar delay tempo pausa",
+	"set-variable": "variavel guardar valor dados",
+	"wait-for-reply": "aguardar esperar resposta",
+	random: "aleatorio sorteio dividir",
+	"ig-send-dm": "instagram dm direct mensagem",
+	"ig-private-reply": "instagram privado comentario dm",
+	"ig-reply-comment": "instagram comentario responder",
+	"ig-public-reply": "instagram comentario publico rotacao",
+	"ig-button-message": "instagram botao link payload dm",
+	"ig-quick-replies": "instagram resposta rapida dm",
+	"ig-link": "instagram link url dm",
+	"ig-send-media": "instagram midia imagem gif video audio dm",
+	"ig-send-reaction": "instagram reacao emoji coracao dm",
+	"ig-connect-flow": "instagram conectar outra automacao fluxo",
+	"ig-follower-condition": "instagram seguidor segue perfil sim nao",
+	"add-tag": "tag etiqueta marcar dados",
+	"remove-tag": "tag etiqueta remover tirar dados",
+	"send-email": "email correio smtp mensagem",
+	forward: "encaminhar transferir outro numero whatsapp",
+	"webhook-call": "webhook api url externa integracao",
+	end: "fim encerrar parar",
+};
 
 // ── Node Factory ─────────────────────────────────────────────────
 

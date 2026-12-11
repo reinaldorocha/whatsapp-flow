@@ -13,7 +13,9 @@ import {
 	SidebarMenuItem,
 	SidebarRail,
 	SidebarSeparator,
+	useSidebar,
 } from "@whatsapp-flow/ui/components/sidebar";
+import { ThemeToggle } from "@whatsapp-flow/ui/components/theme-toggle";
 import {
 	Activity,
 	Bot,
@@ -167,7 +169,7 @@ function BrandMark({
 		return (
 			<img
 				src={logoUrl}
-				alt={`${appName} logo`}
+				alt={`Logotipo de ${appName}`}
 				className="size-8 shrink-0 rounded-md border bg-muted object-contain shadow-sm"
 			/>
 		);
@@ -217,6 +219,7 @@ function Brand() {
 }
 
 function SidebarNav() {
+	const { isMobile, setOpenMobile } = useSidebar();
 	const location = useLocation();
 	const organization = useActiveOrganization();
 	const trpc = useTRPC();
@@ -245,6 +248,9 @@ function SidebarNav() {
 								<Link
 									to={to}
 									params={{ organizationSlug: organization.slug }}
+									onClick={() => {
+										if (isMobile) setOpenMobile(false);
+									}}
 								/>
 							}
 							isActive={active}
@@ -313,6 +319,10 @@ function SidebarAccountFooter() {
 
 export function DashboardSidebar({ className }: { className?: string }) {
 	const organization = useActiveOrganization();
+	const { isMobile, setOpenMobile } = useSidebar();
+	const fecharMenuMobile = () => {
+		if (isMobile) setOpenMobile(false);
+	};
 
 	return (
 		<Sidebar collapsible="icon" variant="inset" className={className}>
@@ -329,6 +339,7 @@ export function DashboardSidebar({ className }: { className?: string }) {
 										<Link
 											to="/dashboard/$organizationSlug/flows/new"
 											params={{ organizationSlug: organization.slug }}
+											onClick={fecharMenuMobile}
 										/>
 									}
 									variant="outline"
@@ -351,6 +362,10 @@ export function DashboardSidebar({ className }: { className?: string }) {
 			</SidebarContent>
 			<SidebarFooter>
 				<SidebarSeparator />
+				<ThemeToggle
+					className="w-full text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground group-data-[collapsible=icon]:justify-center"
+					labelClassName="group-data-[collapsible=icon]:hidden"
+				/>
 				<SidebarAccountFooter />
 			</SidebarFooter>
 			<SidebarRail />

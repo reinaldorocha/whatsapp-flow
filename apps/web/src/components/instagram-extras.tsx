@@ -15,20 +15,24 @@ import {
 	Upload,
 	XCircle,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import {
+	CampoDataHoraBr,
+	interpretarDataHoraBr,
+	Selecao,
+} from "@/components/controles-formulario";
 import { useTRPC } from "@/utils/trpc";
 
 /**
- * Telas da frente Instagram: fluxo padrão + opt-in/opt-out configuráveis,
- * menu persistente + ice breakers, diagnóstico, modelos prontos,
- * publicação de conteúdo, exportar/importar fluxo e páginas públicas.
- * Tudo em pt-BR; alterações são do dono da organização (o servidor
- * também exige).
+ * Telas da frente Instagram, divididas em seções para as abas da tela:
+ * automações (fluxo padrão + opt-in/opt-out + modelos), direct e menu
+ * (menu persistente + ice breakers), publicação, diagnóstico,
+ * exportar/importar fluxo e páginas públicas. Cada seção salva só os
+ * seus campos (a API aceita atualização parcial), então trocar de aba
+ * não mistura edições. Tudo em pt-BR; alterações são do dono da
+ * organização (o servidor também exige).
  */
-
-const selectClass =
-	"h-8 rounded-md border border-input bg-background px-2 text-xs";
 
 function Field({
 	label,
@@ -58,14 +62,22 @@ type MenuItem = {
 };
 type IceBreaker = { question: string; payload: string };
 
-export function InstagramAccountExtras({
+export type SecaoContaInstagram =
+	| "automacoes"
+	| "direct"
+	| "publicacao"
+	| "diagnostico";
+
+function InstagramAccountExtras({
 	tenantId,
 	accountId,
 	organizationSlug,
+	secao,
 }: {
 	tenantId: string;
 	accountId: string;
 	organizationSlug: string;
+	secao: SecaoContaInstagram;
 }) {
 	const trpc = useTRPC();
 	const { data: settings, refetch: refetchSettings } = useQuery(
@@ -97,8 +109,10 @@ export function InstagramAccountExtras({
 	const [menu, setMenu] = useState<MenuItem[]>([]);
 	const [iceBreakers, setIceBreakers] = useState<IceBreaker[]>([]);
 
+	const inicializado = useRef(false);
 	useEffect(() => {
-		if (!settings) return;
+		if (!settings || inicializado.current) return;
+		inicializado.current = true;
 		setDefaultFlowId(settings.defaultFlowId ?? "");
 		setDefaultEnabled(settings.defaultFlowEnabled);
 		setOptInFlowId(settings.optInFlowId ?? "");
@@ -203,19 +217,17 @@ export function InstagramAccountExtras({
 		}),
 	);
 
-	const flowOptions = (
-		<>
-			<option value="">Nenhum</option>
-			{automations.map((automation) => (
-				<option key={automation.id} value={automation.id}>
-					{automation.name}
-					{automation.status === "active" ? " (ativo)" : " (rascunho)"}
-				</option>
-			))}
-		</>
-	);
+	const opcoesFluxo = [
+		{ value: "nenhum", label: "Nenhum" },
+		...automations.map((automation) => ({
+			value: automation.id,
+			label: `${automation.name}${automation.status === "active" ? " (ativo)" : " (rascunho)"}`,
+		})),
+	];
+	const valorFluxo = (flowId: string) => flowId || "nenhum";
+	const fluxoDoValor = (value: string) => (value === "nenhum" ? "" : value);
 
-	const saveAll = () =>
+	const saveAutomacoes = () =>
 		saveMut.mutate({
 			tenantId,
 			accountId,
@@ -234,602 +246,679 @@ export function InstagramAccountExtras({
 			useDefaultOptWords: useDefaultWords,
 			optOutReply: optOutReply.trim() || null,
 			optInReply: optInReply.trim() || null,
+		});
+	const saveDirect = () =>
+		saveMut.mutate({
+			tenantId,
+			accountId,
 			persistentMenu: menu,
 			iceBreakers,
 		});
 
 	return (
-		<div className="flex flex-col gap-4 border-t pt-3">
-			{/* Fluxo padrão + opt-in/opt-out */}
-			<div className="flex flex-col gap-3">
-				<h3 className="font-medium text-xs">
-					Fluxo padrão (boas-vindas) e opt-in/opt-out
-				</h3>
-				<div className="grid gap-3 md:grid-cols-2">
-					<Field
-						label="Fluxo padrão para DM sem palavra-chave"
-						hint="Precisa estar ativo e publicado nesta conta. Use o modelo de boas-vindas abaixo."
-					>
-						<div className="flex items-center gap-2">
-							<select
-								className={`${selectClass} flex-1`}
-								value={defaultFlowId}
-								onChange={(event) => setDefaultFlowId(event.target.value)}
+		<div className="flex min-w-0 flex-col gap-4">
+			{secao === "automacoes" ? (
+				<>
+					{/* Fluxo padrão + opt-in/opt-out */}
+					<div className="flex flex-col gap-3">
+						<h3 className="font-medium text-xs">
+							Fluxo padrão (boas-vindas) e opt-in/opt-out
+						</h3>
+						<div className="grid gap-3 md:grid-cols-2">
+							<Field
+								label="Fluxo padrão para DM sem palavra-chave"
+								hint="Precisa estar ativo e publicado nesta conta. Use o modelo de boas-vindas abaixo."
 							>
-								{flowOptions}
-							</select>
-							<Switch
-								checked={defaultEnabled}
-								onCheckedChange={setDefaultEnabled}
-								aria-label="Ligar fluxo padrão"
-							/>
-							<span className="text-[11px]">
-								{defaultEnabled ? "ligado" : "desligado"}
-							</span>
+								<div className="flex items-center gap-2">
+									<Selecao
+										ariaLabel="Fluxo padrão para DM sem palavra-chave"
+										className="min-w-0 flex-1"
+										value={valorFluxo(defaultFlowId)}
+										onChange={(value) => setDefaultFlowId(fluxoDoValor(value))}
+										options={opcoesFluxo}
+									/>
+									<Switch
+										checked={defaultEnabled}
+										onCheckedChange={setDefaultEnabled}
+										aria-label="Ligar fluxo padrão"
+									/>
+									<span className="text-[11px]">
+										{defaultEnabled ? "ligado" : "desligado"}
+									</span>
+								</div>
+							</Field>
+							<Field label="Usar palavras padrão (parar/sair/começar/voltar...)">
+								<div className="flex items-center gap-2">
+									<Switch
+										checked={useDefaultWords}
+										onCheckedChange={setUseDefaultWords}
+										aria-label="Usar palavras padrão de opt-in/opt-out"
+									/>
+									<span className="text-[11px]">
+										{useDefaultWords ? "sim, além das suas" : "só as minhas"}
+									</span>
+								</div>
+							</Field>
+							<Field label="Palavras extras para parar (opt-out), separadas por vírgula">
+								<Input
+									className="h-8 text-xs"
+									placeholder="não quero mais, encerrar"
+									value={optOutWords}
+									onChange={(event) => setOptOutWords(event.target.value)}
+								/>
+							</Field>
+							<Field label="Palavras extras para voltar (opt-in), separadas por vírgula">
+								<Input
+									className="h-8 text-xs"
+									placeholder="pode mandar, quero receber"
+									value={optInWords}
+									onChange={(event) => setOptInWords(event.target.value)}
+								/>
+							</Field>
+							<Field label="Confirmação ao parar (opcional)">
+								<Input
+									className="h-8 text-xs"
+									placeholder="Tudo bem, não mando mais nada. Para voltar: começar"
+									value={optOutReply}
+									onChange={(event) => setOptOutReply(event.target.value)}
+								/>
+							</Field>
+							<Field label="Confirmação ao voltar (opcional)">
+								<Input
+									className="h-8 text-xs"
+									placeholder="Que bom! Você voltou a receber nossas mensagens 🎉"
+									value={optInReply}
+									onChange={(event) => setOptInReply(event.target.value)}
+								/>
+							</Field>
+							<Field label="Fluxo ao parar (opcional, ex.: etiquetar)">
+								<Selecao
+									ariaLabel="Fluxo ao parar"
+									value={valorFluxo(optOutFlowId)}
+									onChange={(value) => setOptOutFlowId(fluxoDoValor(value))}
+									options={opcoesFluxo}
+								/>
+							</Field>
+							<Field label="Fluxo ao voltar (opcional)">
+								<Selecao
+									ariaLabel="Fluxo ao voltar"
+									value={valorFluxo(optInFlowId)}
+									onChange={(value) => setOptInFlowId(fluxoDoValor(value))}
+									options={opcoesFluxo}
+								/>
+							</Field>
 						</div>
-					</Field>
-					<Field label="Usar palavras padrão (parar/sair/começar/voltar...)">
-						<div className="flex items-center gap-2">
-							<Switch
-								checked={useDefaultWords}
-								onCheckedChange={setUseDefaultWords}
-								aria-label="Usar palavras padrão de opt-in/opt-out"
-							/>
-							<span className="text-[11px]">
-								{useDefaultWords ? "sim, além das suas" : "só as minhas"}
-							</span>
-						</div>
-					</Field>
-					<Field label="Palavras extras para parar (opt-out), separadas por vírgula">
-						<Input
-							className="h-8 text-xs"
-							placeholder="não quero mais, encerrar"
-							value={optOutWords}
-							onChange={(event) => setOptOutWords(event.target.value)}
-						/>
-					</Field>
-					<Field label="Palavras extras para voltar (opt-in), separadas por vírgula">
-						<Input
-							className="h-8 text-xs"
-							placeholder="pode mandar, quero receber"
-							value={optInWords}
-							onChange={(event) => setOptInWords(event.target.value)}
-						/>
-					</Field>
-					<Field label="Confirmação ao parar (opcional)">
-						<Input
-							className="h-8 text-xs"
-							placeholder="Tudo bem, não mando mais nada. Para voltar: começar"
-							value={optOutReply}
-							onChange={(event) => setOptOutReply(event.target.value)}
-						/>
-					</Field>
-					<Field label="Confirmação ao voltar (opcional)">
-						<Input
-							className="h-8 text-xs"
-							placeholder="Que bom! Você voltou a receber nossas mensagens 🎉"
-							value={optInReply}
-							onChange={(event) => setOptInReply(event.target.value)}
-						/>
-					</Field>
-					<Field label="Fluxo ao parar (opcional, ex.: etiquetar)">
-						<select
-							className={selectClass}
-							value={optOutFlowId}
-							onChange={(event) => setOptOutFlowId(event.target.value)}
-						>
-							{flowOptions}
-						</select>
-					</Field>
-					<Field label="Fluxo ao voltar (opcional)">
-						<select
-							className={selectClass}
-							value={optInFlowId}
-							onChange={(event) => setOptInFlowId(event.target.value)}
-						>
-							{flowOptions}
-						</select>
-					</Field>
-				</div>
-			</div>
-
-			{/* Menu persistente + ice breakers */}
-			<div className="flex flex-col gap-3">
-				<h3 className="font-medium text-xs">
-					Menu persistente e ice breakers do direct
-				</h3>
-				<p className="text-[11px] text-muted-foreground">
-					O toque em item de payload/pergunta chega como DM e pode disparar um
-					fluxo de DM com aquela palavra ou cair no fluxo padrão.
-					{settings?.menuPublishedAt
-						? ` Menu publicado em ${new Date(settings.menuPublishedAt).toLocaleString("pt-BR")}.`
-						: " Menu ainda não publicado."}
-					{settings?.iceBreakersPublishedAt
-						? ` Ice breakers publicados em ${new Date(settings.iceBreakersPublishedAt).toLocaleString("pt-BR")}.`
-						: " Ice breakers ainda não publicados."}
-				</p>
-				<div className="flex flex-col gap-2">
-					{menu.map((item, index) => (
-						<div key={index} className="flex flex-wrap items-center gap-1">
-							<Input
-								className="h-8 w-40 text-xs"
-								placeholder="Título (máx. 30)"
-								value={item.title}
-								onChange={(event) =>
-									setMenu(
-										menu.map((entry, i) =>
-											i === index
-												? { ...entry, title: event.target.value }
-												: entry,
-										),
-									)
-								}
-							/>
-							<select
-								className={selectClass}
-								value={item.type}
-								onChange={(event) =>
-									setMenu(
-										menu.map((entry, i) =>
-											i === index
-												? {
-														...entry,
-														type: event.target.value as MenuItem["type"],
-													}
-												: entry,
-										),
-									)
-								}
-							>
-								<option value="postback">Payload (dispara fluxo)</option>
-								<option value="web_url">Link</option>
-							</select>
-							<Input
-								className="h-8 w-56 text-xs"
-								placeholder={
-									item.type === "web_url"
-										? "https://..."
-										: "payload, ex.: menu_catalogo"
-								}
-								value={
-									item.type === "web_url"
-										? (item.url ?? "")
-										: (item.payload ?? "")
-								}
-								onChange={(event) =>
-									setMenu(
-										menu.map((entry, i) =>
-											i === index
-												? item.type === "web_url"
-													? { ...entry, url: event.target.value }
-													: { ...entry, payload: event.target.value }
-												: entry,
-										),
-									)
-								}
-							/>
+						<div>
 							<Button
 								size="sm"
-								variant="ghost"
-								className="h-8 text-destructive"
-								onClick={() => setMenu(menu.filter((_, i) => i !== index))}
+								className="h-8 text-xs"
+								disabled={saveMut.isPending}
+								onClick={saveAutomacoes}
 							>
-								<Trash2 className="size-3.5" />
+								Salvar fluxo padrão e opt-in/opt-out
 							</Button>
 						</div>
-					))}
-					<div className="flex flex-wrap gap-1">
-						<Button
-							size="sm"
-							variant="outline"
-							className="h-7 gap-1 text-xs"
-							disabled={menu.length >= 5}
-							onClick={() =>
-								setMenu([...menu, { title: "", type: "postback", payload: "" }])
-							}
-						>
-							<Plus className="size-3.5" /> Item do menu
-						</Button>
-						<Button
-							size="sm"
-							className="h-7 text-xs"
-							disabled={publishMut.isPending}
-							onClick={async () => {
-								await saveMut.mutateAsync({
-									tenantId,
-									accountId,
-									persistentMenu: menu,
-								});
-								publishMut.mutate({ tenantId, accountId, kind: "menu" });
-							}}
-						>
-							Salvar e publicar menu
-						</Button>
-						<Button
-							size="sm"
-							variant="ghost"
-							className="h-7 text-xs"
-							disabled={removeMut.isPending}
-							onClick={() =>
-								removeMut.mutate({ tenantId, accountId, kind: "menu" })
-							}
-						>
-							Remover menu da Meta
-						</Button>
 					</div>
-				</div>
-				<div className="flex flex-col gap-2">
-					{iceBreakers.map((item, index) => (
-						<div key={index} className="flex flex-wrap items-center gap-1">
-							<Input
-								className="h-8 w-64 text-xs"
-								placeholder="Pergunta (máx. 80), ex.: Qual o preço?"
-								value={item.question}
-								onChange={(event) =>
-									setIceBreakers(
-										iceBreakers.map((entry, i) =>
-											i === index
-												? { ...entry, question: event.target.value }
-												: entry,
-										),
-									)
-								}
-							/>
-							<Input
-								className="h-8 w-48 text-xs"
-								placeholder="payload, ex.: ice_preco"
-								value={item.payload}
-								onChange={(event) =>
-									setIceBreakers(
-										iceBreakers.map((entry, i) =>
-											i === index
-												? { ...entry, payload: event.target.value }
-												: entry,
-										),
-									)
-								}
-							/>
+				</>
+			) : null}
+
+			{secao === "direct" ? (
+				<>
+					{/* Menu persistente + ice breakers */}
+					<div className="flex flex-col gap-3">
+						<h3 className="font-medium text-xs">
+							Menu persistente e ice breakers do direct
+						</h3>
+						<p className="text-[11px] text-muted-foreground">
+							O toque em item de payload/pergunta chega como DM e pode disparar
+							um fluxo de DM com aquela palavra ou cair no fluxo padrão.
+							{settings?.menuPublishedAt
+								? ` Menu publicado em ${new Date(settings.menuPublishedAt).toLocaleString("pt-BR")}.`
+								: " Menu ainda não publicado."}
+							{settings?.iceBreakersPublishedAt
+								? ` Ice breakers publicados em ${new Date(settings.iceBreakersPublishedAt).toLocaleString("pt-BR")}.`
+								: " Ice breakers ainda não publicados."}
+						</p>
+						<div className="flex flex-col gap-2">
+							{menu.map((item, index) => (
+								<div key={index} className="flex flex-wrap items-center gap-1">
+									<Input
+										className="h-8 w-full text-xs sm:w-40"
+										placeholder="Título (máx. 30)"
+										value={item.title}
+										onChange={(event) =>
+											setMenu(
+												menu.map((entry, i) =>
+													i === index
+														? { ...entry, title: event.target.value }
+														: entry,
+												),
+											)
+										}
+									/>
+									<div className="w-full sm:w-52">
+										<Selecao
+											ariaLabel="Tipo do item do menu"
+											value={item.type}
+											onChange={(value) =>
+												setMenu(
+													menu.map((entry, i) =>
+														i === index
+															? { ...entry, type: value as MenuItem["type"] }
+															: entry,
+													),
+												)
+											}
+											options={[
+												{ value: "postback", label: "Payload (dispara fluxo)" },
+												{ value: "web_url", label: "Link" },
+											]}
+										/>
+									</div>
+									<Input
+										className="h-8 w-full text-xs sm:w-56"
+										placeholder={
+											item.type === "web_url"
+												? "https://..."
+												: "payload, ex.: menu_catalogo"
+										}
+										value={
+											item.type === "web_url"
+												? (item.url ?? "")
+												: (item.payload ?? "")
+										}
+										onChange={(event) =>
+											setMenu(
+												menu.map((entry, i) =>
+													i === index
+														? item.type === "web_url"
+															? { ...entry, url: event.target.value }
+															: { ...entry, payload: event.target.value }
+														: entry,
+												),
+											)
+										}
+									/>
+									<Button
+										size="sm"
+										variant="ghost"
+										className="h-8 text-destructive"
+										onClick={() => setMenu(menu.filter((_, i) => i !== index))}
+									>
+										<Trash2 className="size-3.5" />
+									</Button>
+								</div>
+							))}
+							<div className="flex flex-wrap gap-1">
+								<Button
+									size="sm"
+									variant="outline"
+									className="h-7 gap-1 text-xs"
+									disabled={menu.length >= 5}
+									onClick={() =>
+										setMenu([
+											...menu,
+											{ title: "", type: "postback", payload: "" },
+										])
+									}
+								>
+									<Plus className="size-3.5" /> Item do menu
+								</Button>
+								<Button
+									size="sm"
+									className="h-7 text-xs"
+									disabled={publishMut.isPending}
+									onClick={async () => {
+										await saveMut.mutateAsync({
+											tenantId,
+											accountId,
+											persistentMenu: menu,
+										});
+										publishMut.mutate({ tenantId, accountId, kind: "menu" });
+									}}
+								>
+									Salvar e publicar menu
+								</Button>
+								<Button
+									size="sm"
+									variant="ghost"
+									className="h-7 text-xs"
+									disabled={removeMut.isPending}
+									onClick={() =>
+										removeMut.mutate({ tenantId, accountId, kind: "menu" })
+									}
+								>
+									Remover menu da Meta
+								</Button>
+							</div>
+						</div>
+						<div className="flex flex-col gap-2">
+							{iceBreakers.map((item, index) => (
+								<div key={index} className="flex flex-wrap items-center gap-1">
+									<Input
+										className="h-8 w-full text-xs sm:w-64"
+										placeholder="Pergunta (máx. 80), ex.: Qual o preço?"
+										value={item.question}
+										onChange={(event) =>
+											setIceBreakers(
+												iceBreakers.map((entry, i) =>
+													i === index
+														? { ...entry, question: event.target.value }
+														: entry,
+												),
+											)
+										}
+									/>
+									<Input
+										className="h-8 w-full text-xs sm:w-48"
+										placeholder="payload, ex.: ice_preco"
+										value={item.payload}
+										onChange={(event) =>
+											setIceBreakers(
+												iceBreakers.map((entry, i) =>
+													i === index
+														? { ...entry, payload: event.target.value }
+														: entry,
+												),
+											)
+										}
+									/>
+									<Button
+										size="sm"
+										variant="ghost"
+										className="h-8 text-destructive"
+										onClick={() =>
+											setIceBreakers(iceBreakers.filter((_, i) => i !== index))
+										}
+									>
+										<Trash2 className="size-3.5" />
+									</Button>
+								</div>
+							))}
+							<div className="flex flex-wrap gap-1">
+								<Button
+									size="sm"
+									variant="outline"
+									className="h-7 gap-1 text-xs"
+									disabled={iceBreakers.length >= 4}
+									onClick={() =>
+										setIceBreakers([
+											...iceBreakers,
+											{ question: "", payload: "" },
+										])
+									}
+								>
+									<Plus className="size-3.5" /> Pergunta inicial
+								</Button>
+								<Button
+									size="sm"
+									className="h-7 text-xs"
+									disabled={publishMut.isPending}
+									onClick={async () => {
+										await saveMut.mutateAsync({
+											tenantId,
+											accountId,
+											iceBreakers,
+										});
+										publishMut.mutate({
+											tenantId,
+											accountId,
+											kind: "ice-breakers",
+										});
+									}}
+								>
+									Salvar e publicar ice breakers
+								</Button>
+								<Button
+									size="sm"
+									variant="ghost"
+									className="h-7 text-xs"
+									disabled={removeMut.isPending}
+									onClick={() =>
+										removeMut.mutate({
+											tenantId,
+											accountId,
+											kind: "ice-breakers",
+										})
+									}
+								>
+									Remover ice breakers da Meta
+								</Button>
+							</div>
+						</div>
+						<div>
 							<Button
 								size="sm"
-								variant="ghost"
-								className="h-8 text-destructive"
-								onClick={() =>
-									setIceBreakers(iceBreakers.filter((_, i) => i !== index))
-								}
+								className="h-8 text-xs"
+								disabled={saveMut.isPending}
+								onClick={saveDirect}
 							>
-								<Trash2 className="size-3.5" />
+								Salvar menu e ice breakers
 							</Button>
 						</div>
-					))}
-					<div className="flex flex-wrap gap-1">
-						<Button
-							size="sm"
-							variant="outline"
-							className="h-7 gap-1 text-xs"
-							disabled={iceBreakers.length >= 4}
-							onClick={() =>
-								setIceBreakers([...iceBreakers, { question: "", payload: "" }])
-							}
-						>
-							<Plus className="size-3.5" /> Pergunta inicial
-						</Button>
-						<Button
-							size="sm"
-							className="h-7 text-xs"
-							disabled={publishMut.isPending}
-							onClick={async () => {
-								await saveMut.mutateAsync({
-									tenantId,
-									accountId,
-									iceBreakers,
-								});
-								publishMut.mutate({
-									tenantId,
-									accountId,
-									kind: "ice-breakers",
-								});
-							}}
-						>
-							Salvar e publicar ice breakers
-						</Button>
-						<Button
-							size="sm"
-							variant="ghost"
-							className="h-7 text-xs"
-							disabled={removeMut.isPending}
-							onClick={() =>
-								removeMut.mutate({
-									tenantId,
-									accountId,
-									kind: "ice-breakers",
-								})
-							}
-						>
-							Remover ice breakers da Meta
-						</Button>
 					</div>
-				</div>
-				<div>
-					<Button
-						size="sm"
-						className="h-8 text-xs"
-						disabled={saveMut.isPending}
-						onClick={saveAll}
-					>
-						Salvar configurações da conta
-					</Button>
-				</div>
-			</div>
+				</>
+			) : null}
 
-			{/* Diagnóstico */}
-			<div className="flex flex-col gap-2">
-				<div className="flex items-center gap-2">
-					<h3 className="font-medium text-xs">Diagnóstico da conexão</h3>
-					<Button
-						size="sm"
-						variant="outline"
-						className="h-7 gap-1 text-xs"
-						disabled={diagnosticsQuery.isFetching}
-						onClick={() => void diagnosticsQuery.refetch()}
-					>
-						<Stethoscope className="size-3.5" />
-						{diagnosticsQuery.isFetching
-							? "Testando..."
-							: "Testar conexão agora"}
-					</Button>
-					{diagnosticsQuery.data ? (
-						<Badge
-							variant={
-								diagnosticsQuery.data.summary.status === "ok"
-									? "secondary"
-									: "outline"
-							}
-							className="h-5 px-1.5 text-[10px]"
-						>
-							{diagnosticsQuery.data.summary.label}
-						</Badge>
-					) : null}
-				</div>
-				{diagnosticsQuery.data?.checks.map((check) => (
-					<div key={check.key} className="flex items-start gap-2 text-xs">
-						{check.status === "ok" ? (
-							<CheckCircle2 className="mt-0.5 size-3.5 text-green-600" />
-						) : (
-							<XCircle
-								className={`mt-0.5 size-3.5 ${check.status === "erro" ? "text-destructive" : "text-amber-500"}`}
-							/>
-						)}
-						<span>
-							<strong>{check.label}:</strong> {check.detail}
-						</span>
-					</div>
-				))}
-			</div>
-
-			{/* Modelos prontos */}
-			<div className="flex flex-col gap-2">
-				<h3 className="font-medium text-xs">Modelos prontos de automação</h3>
-				<div className="grid gap-2 md:grid-cols-2">
-					{templates.map((template) => (
-						<div
-							key={template.id}
-							className="flex flex-col gap-1 rounded-md border p-2 text-xs"
-						>
-							<span className="flex items-center gap-2 font-medium">
-								{template.nome}
-								<Badge variant="outline" className="h-4 px-1 text-[9px]">
-									{template.categoria}
-								</Badge>
-							</span>
-							<span className="text-muted-foreground">
-								{template.descricao}
-							</span>
-							<span className="text-[10px] text-muted-foreground">
-								Gatilho: {template.gatilho}
-							</span>
+			{secao === "diagnostico" ? (
+				<>
+					{/* Diagnóstico */}
+					<div className="flex flex-col gap-2">
+						<div className="flex items-center gap-2">
+							<h3 className="font-medium text-xs">Diagnóstico da conexão</h3>
 							<Button
 								size="sm"
 								variant="outline"
-								className="mt-1 h-7 self-start text-xs"
-								disabled={templateMut.isPending}
-								onClick={() =>
-									templateMut.mutate({
-										tenantId,
-										accountId,
-										templateId: template.id,
-									})
-								}
+								className="h-7 gap-1 text-xs"
+								disabled={diagnosticsQuery.isFetching}
+								onClick={() => void diagnosticsQuery.refetch()}
 							>
-								Criar fluxo deste modelo
+								<Stethoscope className="size-3.5" />
+								{diagnosticsQuery.isFetching
+									? "Testando..."
+									: "Testar conexão agora"}
 							</Button>
+							{diagnosticsQuery.data ? (
+								<Badge
+									variant={
+										diagnosticsQuery.data.summary.status === "ok"
+											? "secondary"
+											: "outline"
+									}
+									className="h-5 px-1.5 text-[10px]"
+								>
+									{diagnosticsQuery.data.summary.label}
+								</Badge>
+							) : null}
 						</div>
-					))}
-				</div>
-				<p className="text-[11px] text-muted-foreground">
-					O fluxo nasce em rascunho nesta conta: ajuste textos/links no editor e
-					ative quando estiver pronto.{" "}
-					<Link
-						to="/dashboard/$organizationSlug/flows"
-						params={{ organizationSlug }}
-						className="underline underline-offset-2"
-					>
-						Abrir fluxos
-					</Link>
-				</p>
-			</div>
+						{diagnosticsQuery.data?.checks.map((check) => (
+							<div key={check.key} className="flex items-start gap-2 text-xs">
+								{check.status === "ok" ? (
+									<CheckCircle2 className="mt-0.5 size-3.5 text-green-600" />
+								) : (
+									<XCircle
+										className={`mt-0.5 size-3.5 ${check.status === "erro" ? "text-destructive" : "text-amber-500"}`}
+									/>
+								)}
+								<span>
+									<strong>{check.label}:</strong> {check.detail}
+								</span>
+							</div>
+						))}
+						<div className="rounded-md border p-3 text-xs">
+							<strong>Proteções de envio (sempre ligadas)</strong>
+							<ul className="mt-1 list-disc pl-4 text-muted-foreground">
+								<li>
+									Janela de 24h da Meta: DM só sai se a pessoa interagiu nas
+									últimas 24h (resposta privada a comentário é isenta).
+								</li>
+								<li>Teto de 200 DMs por hora por conta.</li>
+								<li>
+									Quem pediu opt-out não recebe automação; o bloqueio fica
+									registrado na conversa do Direct com o motivo.
+								</li>
+								<li>
+									Pausa humana por contato suspende automações (botão em
+									Contatos e no Direct, ou automática por 24h ao responder
+									manualmente).
+								</li>
+							</ul>
+						</div>
+					</div>
+				</>
+			) : null}
 
-			{/* Publicação de conteúdo */}
-			<div className="flex flex-col gap-3">
-				<h3 className="font-medium text-xs">Publicar conteúdo</h3>
-				<div className="grid gap-3 md:grid-cols-2">
-					<Field label="Tipo">
-						<select
-							className={selectClass}
-							value={pubKind}
-							onChange={(event) =>
-								setPubKind(event.target.value as typeof pubKind)
-							}
-						>
-							<option value="feed">Feed (imagem)</option>
-							<option value="reel">Reel (vídeo)</option>
-							<option value="story-imagem">Story (imagem)</option>
-							<option value="story-video">Story (vídeo)</option>
-							<option value="carrossel">Carrossel (2 a 10 mídias)</option>
-						</select>
-					</Field>
-					<Field
-						label="Agendar para (opcional)"
-						hint="Vazio publica já. A mídia precisa estar em URL pública https."
-					>
-						<Input
-							type="datetime-local"
-							className="h-8 text-xs"
-							value={pubWhen}
-							onChange={(event) => setPubWhen(event.target.value)}
-						/>
-					</Field>
-					<Field
-						label={
-							pubKind === "carrossel"
-								? "URLs das mídias (uma por linha; vídeo termina em .mp4)"
-								: "URL pública da mídia"
-						}
-					>
-						<Textarea
-							className="min-h-16 text-xs"
-							placeholder="https://exemplo.com/foto.jpg"
-							value={pubUrls}
-							onChange={(event) => setPubUrls(event.target.value)}
-						/>
-					</Field>
-					<Field label="Legenda (opcional)">
-						<Textarea
-							className="min-h-16 text-xs"
-							placeholder="Legenda da publicação"
-							value={pubCaption}
-							onChange={(event) => setPubCaption(event.target.value)}
-						/>
-					</Field>
-				</div>
-				<div>
-					<Button
-						size="sm"
-						className="h-8 text-xs"
-						disabled={!pubUrls.trim() || publicationMut.isPending}
-						onClick={() => {
-							const mediaItems = pubUrls
-								.split(/\n/)
-								.map((url) => url.trim())
-								.filter(Boolean)
-								.map((url) => ({
-									type: /\.mp4($|\?)/i.test(url)
-										? ("video" as const)
-										: ("image" as const),
-									url,
-								}));
-							publicationMut.mutate({
-								tenantId,
-								accountId,
-								kind: pubKind,
-								caption: pubCaption.trim() || undefined,
-								mediaItems:
-									pubKind === "reel" || pubKind === "story-video"
-										? mediaItems.map((item) => ({
-												...item,
-												type: "video" as const,
-											}))
-										: pubKind === "feed" || pubKind === "story-imagem"
-											? mediaItems.map((item) => ({
-													...item,
-													type: "image" as const,
-												}))
-											: mediaItems,
-								scheduledAt: pubWhen
-									? new Date(pubWhen).toISOString()
-									: undefined,
-							});
-						}}
-					>
-						{pubWhen ? "Agendar publicação" : "Publicar agora"}
-					</Button>
-				</div>
-				{publications.map((publication) => (
-					<div
-						key={publication.id}
-						className="flex flex-wrap items-center gap-2 text-xs"
-					>
-						<Badge variant="outline" className="h-4 px-1 text-[9px]">
-							{publication.kind}
-						</Badge>
-						<Badge variant="secondary" className="h-4 px-1 text-[9px]">
-							{publication.status}
-						</Badge>
-						<span className="max-w-64 truncate text-muted-foreground">
-							{publication.caption ?? ""}
-						</span>
-						<span className="text-muted-foreground">
-							{publication.scheduledAt
-								? new Date(publication.scheduledAt).toLocaleString("pt-BR")
-								: ""}
-						</span>
-						{publication.permalink ? (
-							<a
-								href={publication.permalink}
-								target="_blank"
-								rel="noreferrer"
+			{secao === "automacoes" ? (
+				<>
+					{/* Modelos prontos */}
+					<div className="flex flex-col gap-2">
+						<h3 className="font-medium text-xs">
+							Modelos prontos de automação
+						</h3>
+						<div className="grid gap-2 md:grid-cols-2">
+							{templates.map((template) => (
+								<div
+									key={template.id}
+									className="flex flex-col gap-1 rounded-md border p-2 text-xs"
+								>
+									<span className="flex items-center gap-2 font-medium">
+										{template.nome}
+										<Badge variant="outline" className="h-4 px-1 text-[9px]">
+											{template.categoria}
+										</Badge>
+									</span>
+									<span className="text-muted-foreground">
+										{template.descricao}
+									</span>
+									<span className="text-[10px] text-muted-foreground">
+										Gatilho: {template.gatilho}
+									</span>
+									<Button
+										size="sm"
+										variant="outline"
+										className="mt-1 h-7 self-start text-xs"
+										disabled={templateMut.isPending}
+										onClick={() =>
+											templateMut.mutate({
+												tenantId,
+												accountId,
+												templateId: template.id,
+											})
+										}
+									>
+										Criar fluxo deste modelo
+									</Button>
+								</div>
+							))}
+						</div>
+						<p className="text-[11px] text-muted-foreground">
+							O fluxo nasce em rascunho nesta conta: ajuste textos/links no
+							editor e ative quando estiver pronto.{" "}
+							<Link
+								to="/dashboard/$organizationSlug/flows"
+								params={{ organizationSlug }}
 								className="underline underline-offset-2"
 							>
-								ver no Instagram
-							</a>
-						) : null}
-						{publication.error ? (
-							<span className="text-destructive">{publication.error}</span>
-						) : null}
-						{publication.status === "agendada" ? (
-							<Button
-								size="sm"
-								variant="ghost"
-								className="h-6 text-[11px]"
-								disabled={cancelPubMut.isPending}
-								onClick={() =>
-									cancelPubMut.mutate({
-										tenantId,
-										publicationId: publication.id,
-									})
-								}
-							>
-								Cancelar
-							</Button>
-						) : null}
-						{publication.status === "erro" ||
-						publication.status === "cancelada" ? (
-							<Button
-								size="sm"
-								variant="ghost"
-								className="h-6 text-[11px]"
-								disabled={publishNowMut.isPending}
-								onClick={() =>
-									publishNowMut.mutate({
-										tenantId,
-										publicationId: publication.id,
-									})
-								}
-							>
-								Tentar publicar agora
-							</Button>
-						) : null}
+								Abrir fluxos
+							</Link>
+						</p>
 					</div>
-				))}
-			</div>
+				</>
+			) : null}
+
+			{secao === "publicacao" ? (
+				<>
+					{/* Publicação de conteúdo */}
+					<div className="flex flex-col gap-3">
+						<h3 className="font-medium text-xs">Publicar conteúdo</h3>
+						<div className="grid gap-3 md:grid-cols-2">
+							<Field label="Tipo">
+								<Selecao
+									ariaLabel="Tipo de publicação"
+									value={pubKind}
+									onChange={(value) => setPubKind(value as typeof pubKind)}
+									options={[
+										{ value: "feed", label: "Feed (imagem)" },
+										{ value: "reel", label: "Reel (vídeo)" },
+										{ value: "story-imagem", label: "Story (imagem)" },
+										{ value: "story-video", label: "Story (vídeo)" },
+										{ value: "carrossel", label: "Carrossel (2 a 10 mídias)" },
+									]}
+								/>
+							</Field>
+							<Field
+								label="Agendar para (opcional)"
+								hint="Vazio publica já. A mídia precisa estar em URL pública https."
+							>
+								<CampoDataHoraBr value={pubWhen} onChange={setPubWhen} />
+							</Field>
+							<Field
+								label={
+									pubKind === "carrossel"
+										? "URLs das mídias (uma por linha; vídeo termina em .mp4)"
+										: "URL pública da mídia"
+								}
+							>
+								<Textarea
+									className="min-h-16 text-xs"
+									placeholder="https://exemplo.com/foto.jpg"
+									value={pubUrls}
+									onChange={(event) => setPubUrls(event.target.value)}
+								/>
+							</Field>
+							<Field label="Legenda (opcional)">
+								<Textarea
+									className="min-h-16 text-xs"
+									placeholder="Legenda da publicação"
+									value={pubCaption}
+									onChange={(event) => setPubCaption(event.target.value)}
+								/>
+							</Field>
+						</div>
+						<div>
+							<Button
+								size="sm"
+								className="h-8 text-xs"
+								disabled={
+									!pubUrls.trim() ||
+									publicationMut.isPending ||
+									(pubWhen.trim() !== "" && !interpretarDataHoraBr(pubWhen))
+								}
+								onClick={() => {
+									const mediaItems = pubUrls
+										.split(/\n/)
+										.map((url) => url.trim())
+										.filter(Boolean)
+										.map((url) => ({
+											type: /\.mp4($|\?)/i.test(url)
+												? ("video" as const)
+												: ("image" as const),
+											url,
+										}));
+									publicationMut.mutate({
+										tenantId,
+										accountId,
+										kind: pubKind,
+										caption: pubCaption.trim() || undefined,
+										mediaItems:
+											pubKind === "reel" || pubKind === "story-video"
+												? mediaItems.map((item) => ({
+														...item,
+														type: "video" as const,
+													}))
+												: pubKind === "feed" || pubKind === "story-imagem"
+													? mediaItems.map((item) => ({
+															...item,
+															type: "image" as const,
+														}))
+													: mediaItems,
+										scheduledAt: interpretarDataHoraBr(pubWhen)?.toISOString(),
+									});
+								}}
+							>
+								{pubWhen ? "Agendar publicação" : "Publicar agora"}
+							</Button>
+						</div>
+						{publications.map((publication) => (
+							<div
+								key={publication.id}
+								className="flex flex-wrap items-center gap-2 text-xs"
+							>
+								<Badge variant="outline" className="h-4 px-1 text-[9px]">
+									{publication.kind}
+								</Badge>
+								<Badge variant="secondary" className="h-4 px-1 text-[9px]">
+									{publication.status}
+								</Badge>
+								<span className="max-w-64 truncate text-muted-foreground">
+									{publication.caption ?? ""}
+								</span>
+								<span className="text-muted-foreground">
+									{publication.scheduledAt
+										? new Date(publication.scheduledAt).toLocaleString("pt-BR")
+										: ""}
+								</span>
+								{publication.permalink ? (
+									<a
+										href={publication.permalink}
+										target="_blank"
+										rel="noreferrer"
+										className="underline underline-offset-2"
+									>
+										ver no Instagram
+									</a>
+								) : null}
+								{publication.error ? (
+									<span className="text-destructive">{publication.error}</span>
+								) : null}
+								{publication.status === "agendada" ? (
+									<Button
+										size="sm"
+										variant="ghost"
+										className="h-6 text-[11px]"
+										disabled={cancelPubMut.isPending}
+										onClick={() =>
+											cancelPubMut.mutate({
+												tenantId,
+												publicationId: publication.id,
+											})
+										}
+									>
+										Cancelar
+									</Button>
+								) : null}
+								{publication.status === "erro" ||
+								publication.status === "cancelada" ? (
+									<Button
+										size="sm"
+										variant="ghost"
+										className="h-6 text-[11px]"
+										disabled={publishNowMut.isPending}
+										onClick={() =>
+											publishNowMut.mutate({
+												tenantId,
+												publicationId: publication.id,
+											})
+										}
+									>
+										Tentar publicar agora
+									</Button>
+								) : null}
+							</div>
+						))}
+					</div>
+				</>
+			) : null}
 		</div>
 	);
 }
 
+type PropsConta = {
+	tenantId: string;
+	accountId: string;
+	organizationSlug: string;
+};
+
+export function InstagramContaAutomacoes(props: PropsConta) {
+	return <InstagramAccountExtras {...props} secao="automacoes" />;
+}
+export function InstagramContaDirect(props: PropsConta) {
+	return <InstagramAccountExtras {...props} secao="direct" />;
+}
+export function InstagramContaPublicacao(props: PropsConta) {
+	return <InstagramAccountExtras {...props} secao="publicacao" />;
+}
+export function InstagramContaDiagnostico(props: PropsConta) {
+	return <InstagramAccountExtras {...props} secao="diagnostico" />;
+}
+
 /** Exportar/importar fluxo + páginas públicas (nível organização). */
-export function InstagramOrganizationExtras({
+function InstagramOrganizationExtras({
 	tenantId,
+	secao,
 }: {
 	tenantId: string;
+	secao: "exportar-importar" | "paginas-publicas";
 }) {
 	const trpc = useTRPC();
 	const { data: flows = [] } = useQuery(
@@ -860,8 +949,10 @@ export function InstagramOrganizationExtras({
 	const [displayName, setDisplayName] = useState("");
 	const [contactEmail, setContactEmail] = useState("");
 	const [privacyExtra, setPrivacyExtra] = useState("");
+	const publicInicializado = useRef(false);
 	useEffect(() => {
-		if (!publicSettings) return;
+		if (!publicSettings || publicInicializado.current) return;
+		publicInicializado.current = true;
 		setDisplayName(publicSettings.displayName ?? "");
 		setContactEmail(publicSettings.contactEmail ?? "");
 		setPrivacyExtra(publicSettings.privacyExtra ?? "");
@@ -894,142 +985,168 @@ export function InstagramOrganizationExtras({
 
 	return (
 		<>
-			<section className="flex flex-col gap-3 rounded-lg border p-4">
-				<h2 className="font-semibold text-sm">Exportar e importar fluxo</h2>
-				<div className="flex flex-wrap items-center gap-2">
-					<select
-						className={`${selectClass} min-w-56`}
-						value={exportFlowId}
-						onChange={(event) => setExportFlowId(event.target.value)}
-					>
-						<option value="">Escolha o fluxo para exportar</option>
-						{flows.map((flowItem) => (
-							<option key={flowItem.id} value={flowItem.id}>
-								{flowItem.name}
-							</option>
-						))}
-					</select>
-					<Button
-						size="sm"
-						variant="outline"
-						className="h-8 gap-1.5 text-xs"
-						disabled={!exportFlowId || exportQuery.isFetching}
-						onClick={() => void downloadExport()}
-					>
-						<Download className="size-3.5" /> Exportar JSON
-					</Button>
-				</div>
-				<Textarea
-					className="min-h-24 text-xs"
-					placeholder="Cole aqui o JSON exportado ou escolha o arquivo abaixo. O fluxo importado nasce em rascunho, sem dispositivo."
-					value={importJson}
-					onChange={(event) => setImportJson(event.target.value)}
-				/>
-				<div className="flex flex-wrap items-center gap-2">
-					<Input
-						type="file"
-						accept="application/json,.json"
-						className="h-8 w-64 text-xs"
-						onChange={async (event) => {
-							const file = event.target.files?.[0];
-							if (file) setImportJson(await file.text());
-						}}
-					/>
-					<Button
-						size="sm"
-						className="h-8 gap-1.5 text-xs"
-						disabled={!importJson.trim() || importMut.isPending}
-						onClick={() =>
-							importMut.mutate({ tenantId, json: importJson.trim() })
-						}
-					>
-						<Upload className="size-3.5" /> Importar fluxo
-					</Button>
-				</div>
-			</section>
-
-			<section className="flex flex-col gap-3 rounded-lg border p-4">
-				<h2 className="font-semibold text-sm">
-					Páginas públicas para o app da Meta
-				</h2>
-				<p className="text-muted-foreground text-xs">
-					URLs de política de privacidade e exclusão de dados para cadastrar no
-					app da Meta. Nome e contato aparecem nas páginas.
-				</p>
-				{publicSettings ? (
-					<div className="flex flex-col gap-2">
-						{[
-							{
-								label: "Política de privacidade",
-								value: publicSettings.privacyUrl,
-							},
-							{
-								label: "Exclusão de dados",
-								value: publicSettings.dataDeletionUrl,
-							},
-						].map((item) => (
-							<div key={item.label} className="flex items-center gap-2">
-								<span className="w-44 text-[11px] text-muted-foreground">
-									{item.label}
-								</span>
-								<Input readOnly value={item.value} className="h-8 text-xs" />
-								<Button
-									size="sm"
-									variant="outline"
-									className="h-8 gap-1.5 text-xs"
-									onClick={() => {
-										void navigator.clipboard?.writeText(item.value);
-										toast.success("Copiado");
-									}}
-								>
-									<Copy className="size-3.5" /> Copiar
-								</Button>
-							</div>
-						))}
+			{secao === "exportar-importar" ? (
+				<section className="flex min-w-0 flex-col gap-3 rounded-lg border p-4">
+					<h2 className="font-semibold text-sm">Exportar e importar fluxo</h2>
+					<div className="flex flex-wrap items-center gap-2">
+						<div className="min-w-0 flex-1 sm:max-w-80">
+							<Selecao
+								ariaLabel="Fluxo para exportar"
+								value={exportFlowId}
+								onChange={setExportFlowId}
+								placeholder="Escolha o fluxo para exportar"
+								options={flows.map((flowItem) => ({
+									value: flowItem.id,
+									label: flowItem.name,
+								}))}
+							/>
+						</div>
+						<Button
+							size="sm"
+							variant="outline"
+							className="h-8 gap-1.5 text-xs"
+							disabled={!exportFlowId || exportQuery.isFetching}
+							onClick={() => void downloadExport()}
+						>
+							<Download className="size-3.5" /> Exportar JSON
+						</Button>
 					</div>
-				) : null}
-				<div className="grid gap-3 md:grid-cols-2">
-					<Field label="Nome exibido (vazio = nome da organização)">
-						<Input
-							className="h-8 text-xs"
-							value={displayName}
-							onChange={(event) => setDisplayName(event.target.value)}
-						/>
-					</Field>
-					<Field label="E-mail de contato (privacidade/exclusão)">
-						<Input
-							className="h-8 text-xs"
-							placeholder="privacidade@suaempresa.com.br"
-							value={contactEmail}
-							onChange={(event) => setContactEmail(event.target.value)}
-						/>
-					</Field>
-				</div>
-				<Field label="Texto extra da política de privacidade (opcional)">
 					<Textarea
-						className="min-h-16 text-xs"
-						value={privacyExtra}
-						onChange={(event) => setPrivacyExtra(event.target.value)}
+						className="min-h-24 text-xs"
+						placeholder="Cole aqui o JSON exportado ou escolha o arquivo abaixo. O fluxo importado nasce em rascunho, sem dispositivo."
+						value={importJson}
+						onChange={(event) => setImportJson(event.target.value)}
 					/>
-				</Field>
-				<div>
-					<Button
-						size="sm"
-						className="h-8 text-xs"
-						disabled={publicMut.isPending}
-						onClick={() =>
-							publicMut.mutate({
-								tenantId,
-								displayName: displayName.trim() || null,
-								contactEmail: contactEmail.trim() || null,
-								privacyExtra: privacyExtra.trim() || null,
-							})
-						}
-					>
-						Salvar páginas públicas
-					</Button>
-				</div>
-			</section>
+					<div className="flex flex-wrap items-center gap-2">
+						<Input
+							type="file"
+							accept="application/json,.json"
+							className="h-8 w-full text-xs sm:w-64"
+							onChange={async (event) => {
+								const file = event.target.files?.[0];
+								if (file) setImportJson(await file.text());
+							}}
+						/>
+						<Button
+							size="sm"
+							className="h-8 gap-1.5 text-xs"
+							disabled={!importJson.trim() || importMut.isPending}
+							onClick={() =>
+								importMut.mutate({ tenantId, json: importJson.trim() })
+							}
+						>
+							<Upload className="size-3.5" /> Importar fluxo
+						</Button>
+					</div>
+				</section>
+			) : null}
+
+			{secao === "paginas-publicas" ? (
+				<section className="flex min-w-0 flex-col gap-3 rounded-lg border p-4">
+					<h2 className="font-semibold text-sm">
+						Páginas públicas para o app da Meta
+					</h2>
+					<p className="text-muted-foreground text-xs">
+						URLs de política de privacidade e exclusão de dados para cadastrar
+						no app da Meta. Nome e contato aparecem nas páginas.
+					</p>
+					{publicSettings ? (
+						<div className="flex flex-col gap-2">
+							{[
+								{
+									label: "Política de privacidade",
+									value: publicSettings.privacyUrl,
+								},
+								{
+									label: "Exclusão de dados",
+									value: publicSettings.dataDeletionUrl,
+								},
+							].map((item) => (
+								<div key={item.label} className="flex items-center gap-2">
+									<span className="w-44 text-[11px] text-muted-foreground">
+										{item.label}
+									</span>
+									<Input
+										readOnly
+										value={item.value}
+										className="h-8 min-w-0 flex-1 text-xs"
+									/>
+									<Button
+										size="sm"
+										variant="outline"
+										className="h-8 gap-1.5 text-xs"
+										onClick={() => {
+											void navigator.clipboard?.writeText(item.value);
+											toast.success("Copiado");
+										}}
+									>
+										<Copy className="size-3.5" /> Copiar
+									</Button>
+								</div>
+							))}
+						</div>
+					) : null}
+					<div className="grid gap-3 md:grid-cols-2">
+						<Field label="Nome exibido (vazio = nome da organização)">
+							<Input
+								className="h-8 text-xs"
+								value={displayName}
+								onChange={(event) => setDisplayName(event.target.value)}
+							/>
+						</Field>
+						<Field label="E-mail de contato (privacidade/exclusão)">
+							<Input
+								className="h-8 text-xs"
+								placeholder="privacidade@suaempresa.com.br"
+								value={contactEmail}
+								onChange={(event) => setContactEmail(event.target.value)}
+							/>
+						</Field>
+					</div>
+					<Field label="Texto extra da política de privacidade (opcional)">
+						<Textarea
+							className="min-h-16 text-xs"
+							value={privacyExtra}
+							onChange={(event) => setPrivacyExtra(event.target.value)}
+						/>
+					</Field>
+					<div>
+						<Button
+							size="sm"
+							className="h-8 text-xs"
+							disabled={publicMut.isPending}
+							onClick={() =>
+								publicMut.mutate({
+									tenantId,
+									displayName: displayName.trim() || null,
+									contactEmail: contactEmail.trim() || null,
+									privacyExtra: privacyExtra.trim() || null,
+								})
+							}
+						>
+							Salvar páginas públicas
+						</Button>
+					</div>
+				</section>
+			) : null}
 		</>
+	);
+}
+
+export function InstagramExportarImportarFluxo({
+	tenantId,
+}: {
+	tenantId: string;
+}) {
+	return (
+		<InstagramOrganizationExtras
+			tenantId={tenantId}
+			secao="exportar-importar"
+		/>
+	);
+}
+export function InstagramPaginasPublicas({ tenantId }: { tenantId: string }) {
+	return (
+		<InstagramOrganizationExtras tenantId={tenantId} secao="paginas-publicas" />
 	);
 }

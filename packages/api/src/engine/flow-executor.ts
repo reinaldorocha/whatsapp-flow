@@ -1925,6 +1925,9 @@ async function recordOutboundMessage(
 					id: crypto.randomUUID(),
 					threadId,
 					direction: "outbound",
+					// Origem p/ caixa de entrada: enviada pela automação (fluxo).
+					origin: "automacao",
+					flowId: ctx.flowId,
 					messageType,
 					text: text ?? null,
 					providerMessageId: sendResult?.messageId ?? null,

@@ -131,10 +131,17 @@ function BrandingRuntime() {
 	return null;
 }
 
+// Aplica o tema salvo antes da pintura (sem flash). Chave e valores são
+// os mesmos de packages/ui/src/components/theme-toggle.tsx; sem valor
+// salvo, o padrão continua sendo o tema escuro.
+const TEMA_SCRIPT = `(function(){try{var t=window.localStorage.getItem("crm-tema");var escuro=t!=="claro";document.documentElement.classList.toggle("dark",escuro);document.documentElement.style.colorScheme=escuro?"dark":"light";}catch(e){document.documentElement.classList.add("dark");}})();`;
+
 function RootDocument() {
 	return (
-		<html lang="pt-BR" className="dark">
+		<html lang="pt-BR" suppressHydrationWarning>
 			<head>
+				{/* Script de tema próprio, sem entrada do usuário. */}
+				<script dangerouslySetInnerHTML={{ __html: TEMA_SCRIPT }} />
 				<HeadContent />
 			</head>
 			<body>

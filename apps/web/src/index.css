@@ -6,7 +6,7 @@
 	overflow: hidden;
 	border: 1px solid var(--border);
 	border-radius: 999px;
-	background: hsl(var(--card) / 0.85);
+	background: color-mix(in oklch, var(--card) 85%, transparent);
 	backdrop-filter: blur(12px);
 	box-shadow:
 		0 4px 12px rgb(0 0 0 / 0.06),
@@ -25,7 +25,7 @@
 }
 
 .react-flow__controls-button:hover {
-	background: hsl(var(--muted) / 0.7);
+	background: color-mix(in oklch, var(--muted) 70%, transparent);
 }
 
 .react-flow__controls-button svg {
@@ -38,7 +38,7 @@
 .react-flow__minimap {
 	border: 1px solid var(--border);
 	border-radius: 16px;
-	background: hsl(var(--card) / 0.8);
+	background: color-mix(in oklch, var(--card) 80%, transparent);
 	backdrop-filter: blur(10px);
 	box-shadow:
 		0 4px 12px rgb(0 0 0 / 0.05),
@@ -97,4 +97,15 @@
 }
 .drag-handle:active {
 	cursor: grabbing;
+}
+
+/* Seleção de texto na cor principal (verde) */
+::selection {
+	background: color-mix(in oklch, var(--primary) 30%, transparent);
+}
+
+/* Evita rolagem horizontal da página em telas estreitas (~390px) */
+html,
+body {
+	overflow-x: clip;
 }

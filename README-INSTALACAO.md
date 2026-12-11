@@ -183,6 +183,14 @@ Abra `https://crm.seudominio.com.br` — a tela de login deve aparecer.
 3. (Opcional) Convide outras pessoas em **Usuários** — o convite vai por
    e-mail se o SMTP estiver configurado.
 
+A tela inicial da organização (**Visão geral**) mostra indicadores reais
+(contatos, fluxos ativos, mensagens por canal, Pix gerados/pagos/pendentes,
+campanhas ativas e status dos canais). O tema **claro/escuro** troca no
+rodapé do menu lateral e fica salvo no navegador. Em **Caixa de entrada**
+você lê e responde as conversas do WhatsApp manualmente — responder pelo
+painel pausa a automação daquele contato por 24h, e cada mensagem mostra a
+origem (recebida, automação ou manual).
+
 ## 6. Conectar o WhatsApp e testar o e-mail
 
 ### WhatsApp por QR (comece com número de teste!)

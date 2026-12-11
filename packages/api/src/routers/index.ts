@@ -17,11 +17,13 @@ import { instagramExtrasRouter } from "./instagram-extras";
 import { instagramInboxRouter } from "./instagram-inbox";
 import { mediaRouter } from "./media";
 import { organizationRouter } from "./organization";
+import { painelRouter } from "./painel";
 import { rbacRouter } from "./rbac";
 import { settingsRouter } from "./settings";
 import { tenantRouter } from "./tenant";
 import { userRouter } from "./user";
 import { webhookRouter } from "./webhook";
+import { whatsappInboxRouter } from "./whatsapp-inbox";
 
 export const appRouter = router({
 	audit: auditRouter,
@@ -45,6 +47,7 @@ export const appRouter = router({
 	inbox: inboxRouter,
 	media: mediaRouter,
 	organization: organizationRouter,
+	painel: painelRouter,
 	rbac: rbacRouter,
 	webhook: webhookRouter,
 	getfy: getfyRouter,
@@ -53,6 +56,7 @@ export const appRouter = router({
 	instagramExtras: instagramExtrasRouter,
 	instagramInbox: instagramInboxRouter,
 	contactPause: contactPauseRouter,
+	whatsappInbox: whatsappInboxRouter,
 	settings: settingsRouter,
 	tenant: tenantRouter,
 	user: userRouter,

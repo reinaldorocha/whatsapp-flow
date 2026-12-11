@@ -9,8 +9,9 @@ import {
 	timestamp,
 	uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { user } from "./auth";
 import { channel, chatGroup, contact } from "./contact";
-import { device } from "./device";
+import { device, flow } from "./device";
 
 export const messageDirectionEnum = pgEnum("message_direction", [
 	"inbound",
@@ -78,6 +79,20 @@ export const inboxThread = pgTable(
 	],
 );
 
+/**
+ * Origem da mensagem na caixa de entrada (frente caixa WhatsApp):
+ * - "contato": recebida do contato (também derivada de direction=inbound);
+ * - "automacao": enviada por um fluxo (flowId aponta o fluxo);
+ * - "manual": resposta manual pelo painel (sentByUserId = quem respondeu);
+ * - "campanha": reservada para envios de campanha registrados no histórico;
+ * - nulo: mensagem anterior ao registro de origem (não dá para afirmar).
+ */
+export type InboxMessageOrigin =
+	| "contato"
+	| "automacao"
+	| "manual"
+	| "campanha";
+
 export const inboxMessage = pgTable(
 	"inbox_message",
 	{
@@ -86,6 +101,13 @@ export const inboxMessage = pgTable(
 			.notNull()
 			.references(() => inboxThread.id, { onDelete: "cascade" }),
 		direction: messageDirectionEnum("direction").notNull(),
+		origin: text("origin").$type<InboxMessageOrigin>(),
+		sentByUserId: text("sent_by_user_id").references(() => user.id, {
+			onDelete: "set null",
+		}),
+		flowId: text("flow_id").references(() => flow.id, {
+			onDelete: "set null",
+		}),
 		messageType: text("message_type").default("text").notNull(),
 		text: text("text"),
 		providerMessageId: text("provider_message_id"),
@@ -103,6 +125,10 @@ export const inboxMessage = pgTable(
 	},
 	(table) => [
 		index("inbox_message_threadId_idx").on(table.threadId),
+		index("inbox_message_thread_created_idx").on(
+			table.threadId,
+			table.createdAt,
+		),
 		index("inbox_message_createdAt_idx").on(table.createdAt),
 		index("inbox_message_provider_message_idx").on(table.providerMessageId),
 		uniqueIndex("inbox_message_thread_provider_message_unique_idx")
