@@ -56,6 +56,16 @@ export const env = createEnv({
 		META_APP_SECRET: z.string().optional(),
 		META_WEBHOOK_VERIFY_TOKEN: z.string().optional(),
 		META_APP_ID: z.string().optional(),
+		// Instagram (login do Instagram / Graph API). Sem estas variáveis o
+		// módulo fica desligado: conectar conta retorna erro claro e o
+		// webhook recusa verificação. Ver docs/INSTAGRAM.md.
+		INSTAGRAM_APP_ID: z.string().optional(),
+		INSTAGRAM_APP_SECRET: z.string().optional(),
+		INSTAGRAM_REDIRECT_URI: z.url().optional(),
+		INSTAGRAM_WEBHOOK_VERIFY_TOKEN: z.string().optional(),
+		INSTAGRAM_GRAPH_API_VERSION: z.string().default("v25.0"),
+		// Token do webhook do Getfy (mesmo valor cadastrado no painel do Getfy).
+		GETFY_WEBHOOK_TOKEN: z.string().optional(),
 		META_EMBEDDED_SIGNUP_CONFIG_ID: z.string().optional(),
 		JOB_WORKER_ENABLED: z
 			.preprocess((value) => {
