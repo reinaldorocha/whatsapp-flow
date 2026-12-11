@@ -8,9 +8,10 @@ dist
 build
 *.tsbuildinfo
 
-# Environment variables
+# Environment variables (nunca commitar segredo; só o exemplo)
 .env
-.env*.local
+.env.*
+!.env.example
 
 # IDEs and editors
 .vscode/*

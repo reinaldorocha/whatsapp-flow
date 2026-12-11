@@ -7,7 +7,10 @@ import {
 	startFlowDispatcher,
 	startScheduleDispatcher,
 } from "@whatsapp-flow/api/engine/flow-dispatcher";
-import { executeFlow } from "@whatsapp-flow/api/engine/flow-executor";
+import {
+	executeFlow,
+	resumeWaitingSession,
+} from "@whatsapp-flow/api/engine/flow-executor";
 import {
 	processFlowContinueJob,
 	processFlowExecuteJob,
@@ -22,13 +25,37 @@ import {
 } from "@whatsapp-flow/api/engine/flow-reconciliation";
 import { enrichInboundMedia } from "@whatsapp-flow/api/engine/inbound-media";
 import {
+	enqueueJob,
 	releaseExpiredLeases,
 	startJobWorker,
 } from "@whatsapp-flow/api/engine/job-queue";
+import { instagramEventJobIdempotencyKey } from "@whatsapp-flow/api/engine/job-types";
 import {
 	processWebhookDeliveryJob,
 	startWebhookDispatcher,
 } from "@whatsapp-flow/api/engine/webhook-dispatcher";
+import {
+	completeInstagramOAuth,
+	createInstagramClientFromEnv,
+	createInstagramOAuthState,
+	createInstagramStore,
+	instagramContactJid,
+	parseInstagramOAuthState,
+	processInstagramEvent,
+	refreshInstagramAccountToken,
+	registerInstagramEvents,
+} from "@whatsapp-flow/api/instagram/service";
+import {
+	parseInstagramWebhook,
+	verifyInstagramChallenge,
+	verifyInstagramSignature,
+} from "@whatsapp-flow/api/instagram/webhook";
+import {
+	createGetfyStore,
+	parseGetfyWebhook,
+	processGetfyEvent,
+	verifyGetfyToken,
+} from "@whatsapp-flow/api/integrations/getfy";
 import { logger as apiLogger } from "@whatsapp-flow/api/observability/logger";
 import { renderMetrics } from "@whatsapp-flow/api/observability/metrics";
 import { seedRbac } from "@whatsapp-flow/api/rbac";
@@ -390,6 +417,272 @@ app.post("/api/flows/:flowId/webhook", async (c) => {
 		});
 	return c.json({ success: true });
 });
+
+/**
+ * Webhook do checkout Getfy.
+ *
+ * URL para cadastrar no painel do Getfy (Integrações → Webhooks):
+ *   POST https://<dominio-do-servidor>/api/integracoes/getfy/<tenantId>/webhook
+ * Marque os eventos desejados (pix_gerado, pedido_pago etc.) e mapeie cada
+ * evento para um fluxo na tela de Webhooks do CRM (seção "Integração Getfy").
+ * Se o webhook do Getfy tiver token, ele chega como
+ * "Authorization: Bearer <token>" e deve ser igual a GETFY_WEBHOOK_TOKEN.
+ * Evento sem fluxo mapeado é registrado e respondido com 200, para não
+ * quebrar o checkout; o mesmo pedido+evento reenviado não dispara de novo.
+ */
+app.post("/api/integracoes/getfy/:tenantId/webhook", async (c) => {
+	if (
+		!verifyGetfyToken({
+			authorization: c.req.header("authorization"),
+			headerToken: c.req.header("x-getfy-token"),
+			configuredToken: env.GETFY_WEBHOOK_TOKEN,
+		})
+	) {
+		return c.json({ ok: false, erro: "Token do webhook inválido" }, 401);
+	}
+	const body = await c.req.json().catch(() => null);
+	const parsed = parseGetfyWebhook(body);
+	if (!parsed.ok) {
+		return c.json({ ok: false, erro: parsed.error }, 400);
+	}
+	try {
+		const result = await processGetfyEvent({
+			tenantId: c.req.param("tenantId"),
+			parsed: parsed.parsed,
+			store: createGetfyStore(createDb()),
+			runFlow: async ({ mapping, parsed: event }) => {
+				const execution = await executeFlow(
+					mapping.flowRow,
+					event.telefone,
+					`Evento do Getfy: ${event.eventLabel}`,
+					{ triggerSource: "getfy", variables: event.variables },
+				);
+				return { status: execution.status, error: execution.error };
+			},
+		});
+		return c.json({
+			ok: true,
+			evento: parsed.parsed.event,
+			pedido_id: parsed.parsed.orderId,
+			resultado: result.resultado,
+			detalhe: result.detalhe ?? null,
+		});
+	} catch (error) {
+		// Erro nosso: 500 faz o Getfy tentar de novo, e o registro com
+		// status "erro" permite reprocessar na nova entrega.
+		console.error("Falha ao processar webhook do Getfy", error);
+		return c.json(
+			{ ok: false, erro: "Erro interno ao processar o evento" },
+			500,
+		);
+	}
+});
+
+/**
+ * Instagram (login do Instagram / Graph API). Ver docs/INSTAGRAM.md.
+ * - GET /api/instagram/oauth/start?tenantId=... (logado, dono da organização)
+ * - GET /api/instagram/oauth/callback (redirect URI cadastrada na Meta)
+ * - GET/POST /api/instagram/webhook (verificação + eventos de comentário/DM)
+ * O POST responde rápido: registra o evento (idempotência) e enfileira o
+ * processamento na fila de jobs do Postgres.
+ */
+function instagramRedirectUri() {
+	return (
+		env.INSTAGRAM_REDIRECT_URI ??
+		`${env.AUTH_URL.replace(/\/$/, "")}/api/instagram/oauth/callback`
+	);
+}
+
+app.get("/api/instagram/oauth/start", async (c) => {
+	const tenantId = c.req.query("tenantId");
+	if (!tenantId) return c.text("tenantId é obrigatório", 400);
+	const authResult = await requireActiveSession(c);
+	if (authResult.response) return authResult.response;
+	const { db, session } = authResult;
+	const membership = await getActiveOrganizationMembership(
+		db,
+		tenantId,
+		session.user.id,
+	);
+	if (!membership) return c.text("Organização não encontrada", 404);
+	if (membership.role !== "owner") {
+		return c.text("Só o dono da organização pode conectar o Instagram", 403);
+	}
+	if (!membership.organization.slug) {
+		return c.text("Organização sem slug configurado", 500);
+	}
+	try {
+		const state = createInstagramOAuthState(
+			{
+				tenantId,
+				userId: session.user.id,
+				organizationSlug: membership.organization.slug,
+			},
+			env.AUTH_SECRET,
+		);
+		const url = createInstagramClientFromEnv().buildAuthorizeUrl({
+			redirectUri: instagramRedirectUri(),
+			state,
+		});
+		return c.redirect(url);
+	} catch (error) {
+		return c.text(
+			error instanceof Error ? error.message : "Instagram não configurado",
+			503,
+		);
+	}
+});
+
+app.get("/api/instagram/oauth/callback", async (c) => {
+	const state = parseInstagramOAuthState(c.req.query("state"), env.AUTH_SECRET);
+	const webBase = (env.PUBLIC_BASE_URL ?? env.CORS_ORIGIN).replace(/\/$/, "");
+	const backTo = (params: string) =>
+		state
+			? `${webBase}/dashboard/${state.organizationSlug}/instagram?${params}`
+			: `${webBase}/dashboard?${params}`;
+	const oauthError = c.req.query("error_description") ?? c.req.query("error");
+	if (oauthError) {
+		return c.redirect(
+			backTo(`instagram=erro&mensagem=${encodeURIComponent(oauthError)}`),
+		);
+	}
+	const code = c.req.query("code");
+	if (!state || !code) {
+		return c.redirect(
+			backTo(
+				`instagram=erro&mensagem=${encodeURIComponent("Retorno do Instagram inválido ou expirado; tente conectar de novo")}`,
+			),
+		);
+	}
+	try {
+		await completeInstagramOAuth({
+			store: createInstagramStore(createDb()),
+			client: createInstagramClientFromEnv(),
+			code,
+			redirectUri: instagramRedirectUri(),
+			tenantId: state.tenantId,
+			userId: state.userId,
+		});
+		return c.redirect(backTo("instagram=conectado"));
+	} catch (error) {
+		const message =
+			error instanceof Error
+				? error.message
+				: "Erro desconhecido ao conectar o Instagram";
+		console.error("Falha no callback OAuth do Instagram", message);
+		return c.redirect(
+			backTo(`instagram=erro&mensagem=${encodeURIComponent(message)}`),
+		);
+	}
+});
+
+app.get("/api/instagram/webhook", (c) => {
+	const challenge = verifyInstagramChallenge({
+		mode: c.req.query("hub.mode"),
+		verifyToken: c.req.query("hub.verify_token"),
+		challenge: c.req.query("hub.challenge"),
+		configuredToken: env.INSTAGRAM_WEBHOOK_VERIFY_TOKEN,
+	});
+	return challenge ? c.text(challenge) : c.text("Proibido", 403);
+});
+
+app.post("/api/instagram/webhook", async (c) => {
+	const rawBody = await c.req.text();
+	if (
+		!verifyInstagramSignature({
+			rawBody,
+			signature: c.req.header("x-hub-signature-256"),
+			appSecret: env.INSTAGRAM_APP_SECRET,
+		})
+	) {
+		return c.json({ ok: false, erro: "Assinatura inválida" }, 401);
+	}
+	let body: unknown;
+	try {
+		body = JSON.parse(rawBody);
+	} catch {
+		return c.json({ ok: false, erro: "JSON inválido" }, 400);
+	}
+	try {
+		const events = parseInstagramWebhook(body);
+		const { newEventIds, duplicates } = await registerInstagramEvents({
+			store: createInstagramStore(createDb()),
+			events,
+		});
+		for (const eventId of newEventIds) {
+			await enqueueJob({
+				kind: "instagram.event",
+				payload: { eventId },
+				idempotencyKey: instagramEventJobIdempotencyKey(eventId),
+			});
+		}
+		return c.json({
+			ok: true,
+			recebidos: events.length,
+			novos: newEventIds.length,
+			duplicados: duplicates,
+		});
+	} catch (error) {
+		console.error("Falha ao registrar webhook do Instagram", error);
+		return c.json({ ok: false, erro: "Erro interno" }, 500);
+	}
+});
+
+async function processInstagramEventJob(eventId: string) {
+	const store = createInstagramStore(db);
+	await processInstagramEvent({
+		store,
+		eventId,
+		client: createInstagramClientFromEnv(),
+		runFlow: async ({ flowRow, event, variables }) => {
+			const execution = await executeFlow(flowRow, null, event.text, {
+				triggerSource: "instagram",
+				replyJid: event.igsid ? instagramContactJid(event.igsid) : undefined,
+				contactKey: event.igsid
+					? `jid:${instagramContactJid(event.igsid)}`
+					: undefined,
+				variables,
+			});
+			return {
+				status: execution.status,
+				logId: execution.logId,
+				error: execution.error,
+			};
+		},
+		resumeSession: async ({ account, event }) => {
+			if (!event.igsid) return false;
+			const result = await resumeWaitingSession(
+				account.deviceId,
+				"",
+				event.payload ?? event.text,
+				instagramContactJid(event.igsid),
+			);
+			return result !== null;
+		},
+	});
+}
+
+/** Renova tokens de longa duração que vencem em até 10 dias. */
+async function refreshInstagramTokens() {
+	const store = createInstagramStore(db);
+	const accounts = await store.listAccountsNeedingTokenRefresh(
+		new Date(Date.now() + 10 * 24 * 3600 * 1000),
+	);
+	for (const account of accounts) {
+		try {
+			await refreshInstagramAccountToken({
+				store,
+				client: createInstagramClientFromEnv(),
+				account,
+			});
+		} catch (error) {
+			console.error(
+				`Falha ao renovar token do Instagram @${account.username}`,
+				error instanceof Error ? error.message : error,
+			);
+		}
+	}
+}
 
 // SSE endpoint: real-time device events (QR code + status)
 app.get("/api/devices/:deviceId/events", async (c) => {
@@ -1044,8 +1337,14 @@ async function startBackgroundServices() {
 			"flow.wait_timeout": (job) => processFlowWaitTimeoutJob(job.payload),
 			"flow.wait_warning": (job) => processFlowWaitWarningJob(job.payload),
 			"webhook.deliver": (job) => processWebhookDeliveryJob(job.payload),
+			"instagram.event": (job) => processInstagramEventJob(job.payload.eventId),
 		},
 	});
+	void refreshInstagramTokens().catch(() => undefined);
+	setInterval(
+		() => void refreshInstagramTokens().catch(() => undefined),
+		12 * 3600 * 1000,
+	).unref?.();
 	await reconnectDevices();
 }
 

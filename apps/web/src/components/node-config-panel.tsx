@@ -151,7 +151,7 @@ function TriggerKeywordConfig({
 	);
 
 	return (
-		<Field label="Keywords">
+		<Field label="Palavras-chave">
 			<div className="flex min-h-20 flex-col gap-2 rounded-md border bg-background p-2">
 				{keywords.length > 0 && (
 					<div className="flex flex-wrap gap-1.5">
@@ -167,7 +167,7 @@ function TriggerKeywordConfig({
 									onClick={() =>
 										commitKeywords(keywords.filter((item) => item !== keyword))
 									}
-									aria-label={`Remove ${keyword}`}
+									aria-label={`Remover ${keyword}`}
 								>
 									<X className="size-3" />
 								</button>
@@ -177,7 +177,7 @@ function TriggerKeywordConfig({
 				)}
 				<Input
 					className="h-7 border-0 px-0 text-xs shadow-none focus-visible:ring-0"
-					placeholder="Type keyword, then Enter"
+					placeholder="Digite a palavra-chave e aperte Enter"
 					value={inputValue}
 					onBlur={() => addInputKeywords(inputValue)}
 					onChange={(e) => setInputValue(e.target.value)}
@@ -195,8 +195,8 @@ function TriggerKeywordConfig({
 				/>
 			</div>
 			<span className="text-[10px] text-muted-foreground">
-				Example: keyword “order” will match “Saya mau ORDER sekarang”.
-				Uppercase/lowercase does not matter.
+				Exemplo: a palavra-chave “pedido” casa com “Quero fazer um PEDIDO
+				agora”. Maiúsculas e minúsculas não importam.
 			</span>
 		</Field>
 	);
@@ -217,26 +217,26 @@ function TriggerWebhookConfig({
 			onSuccess: ({ token }) => {
 				setTransientToken(token);
 				toast.success(
-					"Webhook token rotated. Copy it now; it will not be shown again.",
+					"Token do webhook renovado. Copie agora; ele não será mostrado de novo.",
 				);
 			},
-			onError: () => toast.error("Failed to rotate webhook token"),
+			onError: () => toast.error("Falha ao renovar o token do webhook"),
 		}),
 	);
 	const endpoint = `/api/flows/${flowId}/webhook?token=${transientToken ?? "WEBHOOK_TOKEN"}`;
 	const copyEndpoint = async () => {
 		await navigator.clipboard.writeText(endpoint);
-		toast.success("Webhook endpoint copied");
+		toast.success("Endereço do webhook copiado");
 	};
 	const copyToken = async () => {
 		if (!transientToken) return;
 		await navigator.clipboard.writeText(transientToken);
-		toast.success("Webhook token copied");
+		toast.success("Token do webhook copiado");
 	};
 
 	return (
 		<div className="flex flex-col gap-2">
-			<Field label="Webhook Endpoint">
+			<Field label="Endereço do webhook">
 				<div className="flex gap-1">
 					<Input className="h-7 text-xs" readOnly value={endpoint} />
 					<Button
@@ -249,13 +249,13 @@ function TriggerWebhookConfig({
 					</Button>
 				</div>
 			</Field>
-			<Field label="Secret Token">
+			<Field label="Token secreto">
 				<div className="flex gap-1">
 					<Input
 						className="h-7 text-xs"
 						readOnly
 						value={transientToken ?? ""}
-						placeholder="Generate a token to reveal it once"
+						placeholder="Gere um token para vê-lo uma única vez"
 					/>
 					{transientToken && (
 						<Button
@@ -287,11 +287,12 @@ function TriggerWebhookConfig({
 			</Field>
 			{!canRotateWebhookToken && (
 				<p className="text-[10px] text-muted-foreground">
-					Only the flow owner can rotate the webhook token.
+					Só o dono do fluxo pode renovar o token do webhook.
 				</p>
 			)}
 			<p className="text-[10px] text-muted-foreground">
-				Send POST JSON with contactNumber and optional text/message fields.
+				Envie um POST com JSON contendo contactNumber e, opcionalmente, os
+				campos text/message.
 			</p>
 		</div>
 	);
@@ -306,7 +307,7 @@ function TriggerScheduleConfig({
 }) {
 	return (
 		<>
-			<Field label="Cron Expression">
+			<Field label="Expressão cron">
 				<Input
 					className="h-7 text-xs"
 					placeholder="*/5 * * * *"
@@ -314,14 +315,14 @@ function TriggerScheduleConfig({
 					onChange={(e) => onUpdate({ cronExpression: e.target.value })}
 				/>
 				<p className="text-[10px] text-muted-foreground">
-					Use 5 fields: minute hour day month weekday. Supports *, lists,
-					ranges, and steps.
+					Use 5 campos: minuto hora dia mês dia-da-semana. Aceita *, listas,
+					intervalos e passos.
 				</p>
 			</Field>
-			<Field label="Recipient Number">
+			<Field label="Número do destinatário">
 				<Input
 					className="h-7 text-xs"
-					placeholder="6281234567890"
+					placeholder="5511999999999"
 					value={data.contactNumber ?? ""}
 					onChange={(e) => onUpdate({ contactNumber: e.target.value })}
 				/>
@@ -375,12 +376,12 @@ function TriggerTagSelector({
 						}
 					>
 						<Plus className="size-2.5" />
-						Add tag
+						Adicionar tag
 					</PopoverTrigger>
 					<PopoverContent className="w-52 p-1" align="start">
 						{tags.length === 0 ? (
 							<p className="p-2 text-[10px] text-muted-foreground">
-								Create tags from the Contacts table first.
+								Crie as tags antes na tela de Contatos.
 							</p>
 						) : (
 							tags.map((tag) => {
@@ -422,7 +423,7 @@ function TriggerChatScopeConfig({
 	const chatScope = data.chatScope ?? "any";
 	return (
 		<>
-			<Field label="Chat scope">
+			<Field label="Escopo da conversa">
 				<Select
 					value={chatScope}
 					onValueChange={(value) =>
@@ -433,21 +434,21 @@ function TriggerChatScopeConfig({
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
-						<SelectItem value="any">Any chat</SelectItem>
-						<SelectItem value="private">Private chats</SelectItem>
-						<SelectItem value="groups">Groups</SelectItem>
+						<SelectItem value="any">Qualquer conversa</SelectItem>
+						<SelectItem value="private">Conversas privadas</SelectItem>
+						<SelectItem value="groups">Grupos</SelectItem>
 					</SelectContent>
 				</Select>
 			</Field>
 			{chatScope === "groups" && (
 				<TriggerTagSelector
-					label="Group must have any tag"
+					label="O grupo precisa ter alguma destas tags"
 					selectedIds={data.groupTagIds ?? []}
 					onChange={(groupTagIds) => onUpdate({ groupTagIds })}
 				/>
 			)}
 			<TriggerTagSelector
-				label="Sender must have any tag"
+				label="Quem envia precisa ter alguma destas tags"
 				selectedIds={data.senderTagIds ?? []}
 				onChange={(senderTagIds) => onUpdate({ senderTagIds })}
 			/>
@@ -502,28 +503,28 @@ function getFlowVariables(
 function getVariableMeta(variable: string) {
 	if (variable === "contact.number") {
 		return {
-			label: "Contact number",
-			description: "Sender phone number",
+			label: "Número do contato",
+			description: "Telefone de quem enviou",
 		};
 	}
 
 	if (variable === "message.text") {
 		return {
-			label: "Message text",
-			description: "Incoming message text",
+			label: "Texto da mensagem",
+			description: "Texto da mensagem recebida",
 		};
 	}
 
 	if (variable.startsWith("variables.")) {
 		return {
 			label: variable.slice("variables.".length),
-			description: "Flow variable",
+			description: "Variável do fluxo",
 		};
 	}
 
 	return {
 		label: variable,
-		description: "Variable",
+		description: "Variável",
 	};
 }
 
@@ -602,12 +603,12 @@ function SendTextConfig({
 	});
 
 	return (
-		<Field label="Text Message">
+		<Field label="Mensagem de texto">
 			<div className="relative">
 				<Textarea
 					ref={textareaRef}
 					className="min-h-[64px] text-xs"
-					placeholder="e.g. Hi! How can I help?\n\nUse {{variable}} to insert a value."
+					placeholder="ex.: Oi! Como posso ajudar?\n\nUse {{variavel}} para inserir um valor."
 					value={data.text ?? ""}
 					onChange={handleChange}
 				/>
@@ -629,7 +630,7 @@ function SendTextConfig({
 							/>
 						}
 					>
-						Variables
+						Variáveis
 					</PopoverTrigger>
 					<PopoverContent
 						className="w-56 p-0"
@@ -639,16 +640,16 @@ function SendTextConfig({
 					>
 						<Command>
 							<CommandInput
-								placeholder="Search variables..."
+								placeholder="Buscar variáveis..."
 								value={varQuery}
 								onValueChange={setVarQuery}
 								className="h-8 text-xs"
 							/>
 							<CommandList>
 								<CommandEmpty className="py-3 text-center text-muted-foreground text-xs">
-									No variables found
+									Nenhuma variável encontrada
 								</CommandEmpty>
-								<CommandGroup heading="Available Variables">
+								<CommandGroup heading="Variáveis disponíveis">
 									{filteredVars.map((v) => {
 										const meta = getVariableMeta(v);
 										return (
@@ -672,7 +673,7 @@ function SendTextConfig({
 				</Popover>
 			</div>
 			<p className="text-[10px] text-muted-foreground">
-				Use {"{{variable}}"} to insert values from context.
+				Use {"{{variavel}}"} para inserir valores do contexto.
 			</p>
 		</Field>
 	);
@@ -694,10 +695,10 @@ function MediaConfig({
 				: "audio/*";
 	return (
 		<>
-			<Field label="Media">
+			<Field label="Mídia">
 				<MediaUpload
 					accept={accept}
-					label="Upload or paste URL"
+					label="Enviar arquivo ou colar URL"
 					value={data.mediaUrl ?? ""}
 					onUploaded={(m) =>
 						onUpdate({ mediaUrl: m.url, caption: data.caption })
@@ -705,10 +706,10 @@ function MediaConfig({
 					onUrlChange={(url) => onUpdate({ mediaUrl: url })}
 				/>
 			</Field>
-			<Field label="Caption (optional)">
+			<Field label="Legenda (opcional)">
 				<Input
 					className="h-7 text-xs"
-					placeholder="Optional caption"
+					placeholder="Legenda opcional"
 					value={data.caption ?? ""}
 					onChange={(e) => onUpdate({ caption: e.target.value })}
 				/>
@@ -726,10 +727,10 @@ function DocumentConfig({
 }) {
 	return (
 		<>
-			<Field label="Document">
+			<Field label="Documento">
 				<MediaUpload
 					accept=".pdf,.doc,.docx,.xls,.xlsx,.zip,.txt,application/*,text/*"
-					label="Upload or paste URL"
+					label="Enviar arquivo ou colar URL"
 					value={data.mediaUrl ?? ""}
 					onUploaded={(m) =>
 						onUpdate({ mediaUrl: m.url, fileName: m.fileName })
@@ -737,10 +738,10 @@ function DocumentConfig({
 					onUrlChange={(url) => onUpdate({ mediaUrl: url })}
 				/>
 			</Field>
-			<Field label="File Name">
+			<Field label="Nome do arquivo">
 				<Input
 					className="h-7 text-xs"
-					placeholder="document.pdf"
+					placeholder="documento.pdf"
 					value={data.fileName ?? ""}
 					onChange={(e) => onUpdate({ fileName: e.target.value })}
 				/>
@@ -876,7 +877,7 @@ function LocationConfig({
 	);
 	const useCurrentLocation = useCallback(() => {
 		if (typeof navigator === "undefined" || !navigator.geolocation) {
-			setLocationError("Your browser does not support location detection.");
+			setLocationError("Seu navegador não suporta detecção de localização.");
 			return;
 		}
 
@@ -893,7 +894,7 @@ function LocationConfig({
 			() => {
 				setLocationLoading(false);
 				setLocationError(
-					"Could not detect your location. Please allow location access or enter coordinates manually.",
+					"Não foi possível detectar sua localização. Permita o acesso ou informe as coordenadas manualmente.",
 				);
 			},
 			{ enableHighAccuracy: true, maximumAge: 60_000, timeout: 10_000 },
@@ -917,7 +918,7 @@ function LocationConfig({
 					/>
 					{!latitudeValid && (
 						<span className="text-[10px] text-destructive">
-							Latitude must be between -90 and 90.
+							A latitude deve ficar entre -90 e 90.
 						</span>
 					)}
 				</Field>
@@ -935,12 +936,12 @@ function LocationConfig({
 					/>
 					{!longitudeValid && (
 						<span className="text-[10px] text-destructive">
-							Longitude must be between -180 and 180.
+							A longitude deve ficar entre -180 e 180.
 						</span>
 					)}
 				</Field>
 			</div>
-			<Field label="Map">
+			<Field label="Mapa">
 				<div className="flex justify-end">
 					<Button
 						type="button"
@@ -951,7 +952,7 @@ function LocationConfig({
 						disabled={locationLoading}
 					>
 						<Locate className="size-3" />
-						{locationLoading ? "Detecting..." : "Use my location"}
+						{locationLoading ? "Detectando..." : "Usar minha localização"}
 					</Button>
 				</div>
 				<LocationMapPicker
@@ -960,7 +961,7 @@ function LocationConfig({
 					onSelect={updateCoordinates}
 				/>
 				<span className="text-[10px] text-muted-foreground">
-					Click the map, drag the marker, or use your current location.
+					Clique no mapa, arraste o marcador ou use sua localização atual.
 				</span>
 				{isNullIsland(data.latitude, data.longitude) && (
 					<span className="text-[10px] text-muted-foreground">
@@ -971,10 +972,10 @@ function LocationConfig({
 					<span className="text-[10px] text-destructive">{locationError}</span>
 				)}
 			</Field>
-			<Field label="Address (optional)">
+			<Field label="Endereço (opcional)">
 				<Input
 					className="h-7 text-xs"
-					placeholder="123 Main St"
+					placeholder="Rua Exemplo, 123"
 					value={data.address ?? ""}
 					onChange={(e) => onUpdate({ address: e.target.value })}
 				/>
@@ -1019,7 +1020,7 @@ function ReactionConfig({
 						<Smile className="size-3.5 text-muted-foreground" />
 					)}
 					<span className={data.emoji ? "" : "text-muted-foreground"}>
-						{data.emoji ? "Selected emoji" : "Select emoji"}
+						{data.emoji ? "Emoji selecionado" : "Selecionar emoji"}
 					</span>
 				</PopoverTrigger>
 				<PopoverContent className="h-80 w-72 p-0" align="start">
@@ -1027,7 +1028,7 @@ function ReactionConfig({
 						className="h-full"
 						onEmojiSelect={(e) => handleEmojiSelect(e.emoji)}
 					>
-						<EmojiPickerSearch placeholder="Search emoji..." />
+						<EmojiPickerSearch placeholder="Buscar emoji..." />
 						<EmojiPickerContent />
 						<EmojiPickerFooter />
 					</EmojiPicker>
@@ -1056,7 +1057,7 @@ function TemplateConfig({
 
 	return (
 		<>
-			<Field label="Template Name">
+			<Field label="Nome do modelo (template)">
 				<Input
 					className="h-7 text-xs"
 					placeholder="hello_world"
@@ -1064,7 +1065,7 @@ function TemplateConfig({
 					onChange={(e) => onUpdate({ templateName: e.target.value })}
 				/>
 			</Field>
-			<Field label="Language Code">
+			<Field label="Código do idioma">
 				<Input
 					className="h-7 text-xs"
 					placeholder="en_US"
@@ -1075,7 +1076,7 @@ function TemplateConfig({
 			<div className="flex flex-col gap-1.5">
 				<div className="flex items-center justify-between">
 					<span className="text-[10px] text-muted-foreground">
-						Body parameters
+						Parâmetros do corpo
 					</span>
 					<Button
 						type="button"
@@ -1090,7 +1091,7 @@ function TemplateConfig({
 					<div key={index} className="flex items-center gap-1">
 						<Input
 							className="h-7 flex-1 text-xs"
-							placeholder={`Parameter ${index + 1}`}
+							placeholder={`Parâmetro ${index + 1}`}
 							value={param}
 							onChange={(e) => updateParam(index, e.target.value)}
 						/>
@@ -1107,8 +1108,9 @@ function TemplateConfig({
 				))}
 			</div>
 			<p className="text-[10px] text-muted-foreground">
-				Templates must already be approved in Meta Business Manager. Use
-				{"{{variable}}"} syntax in parameters to insert flow values.
+				Os modelos precisam já estar aprovados no Gerenciador de Negócios da
+				Meta. Use a sintaxe {"{{variavel}}"} nos parâmetros para inserir valores
+				do fluxo.
 			</p>
 		</>
 	);
@@ -1139,18 +1141,18 @@ function InteractiveButtonsConfig({
 
 	return (
 		<>
-			<Field label="Message Body">
+			<Field label="Corpo da mensagem">
 				<Input
 					className="h-7 text-xs"
-					placeholder="Main message"
+					placeholder="Mensagem principal"
 					value={data.bodyText ?? ""}
 					onChange={(e) => onUpdate({ bodyText: e.target.value })}
 				/>
 			</Field>
-			<Field label="Footer (optional)">
+			<Field label="Rodapé (opcional)">
 				<Input
 					className="h-7 text-xs"
-					placeholder="Footer text"
+					placeholder="Texto do rodapé"
 					value={data.footerText ?? ""}
 					onChange={(e) => onUpdate({ footerText: e.target.value })}
 				/>
@@ -1158,7 +1160,7 @@ function InteractiveButtonsConfig({
 			<div className="flex flex-col gap-1">
 				<div className="flex items-center justify-between">
 					<span className="text-[10px] text-muted-foreground">
-						Buttons ({(data.buttons ?? []).length}/3)
+						Botões ({(data.buttons ?? []).length}/3)
 					</span>
 					{(data.buttons ?? []).length < 3 && (
 						<Button
@@ -1175,7 +1177,7 @@ function InteractiveButtonsConfig({
 					<div key={btn.id} className="flex items-center gap-1">
 						<Input
 							className="h-7 flex-1 text-xs"
-							placeholder={`Button ${i + 1}`}
+							placeholder={`Botão ${i + 1}`}
 							value={btn.text}
 							onChange={(e) => updateButton(i, e.target.value)}
 						/>
@@ -1194,7 +1196,7 @@ function InteractiveButtonsConfig({
 			<ReplyWaitSettings
 				data={data}
 				onUpdate={onUpdate}
-				description="Waits for the contact to choose one of these button options."
+				description="Aguarda o contato escolher uma destas opções de botão."
 			/>
 		</>
 	);
@@ -1249,25 +1251,25 @@ function InteractiveListConfig({
 
 	return (
 		<>
-			<Field label="Message Body">
+			<Field label="Corpo da mensagem">
 				<Input
 					className="h-7 text-xs"
-					placeholder="Main message"
+					placeholder="Mensagem principal"
 					value={data.bodyText ?? ""}
 					onChange={(e) => onUpdate({ bodyText: e.target.value })}
 				/>
 			</Field>
-			<Field label="Footer (optional)">
+			<Field label="Rodapé (opcional)">
 				<Input
 					className="h-7 text-xs"
-					placeholder="Footer text"
+					placeholder="Texto do rodapé"
 					value={data.footerText ?? ""}
 					onChange={(e) => onUpdate({ footerText: e.target.value })}
 				/>
 			</Field>
 			<div className="flex flex-col gap-1.5">
 				<div className="flex items-center justify-between">
-					<span className="text-[10px] text-muted-foreground">Sections</span>
+					<span className="text-[10px] text-muted-foreground">Seções</span>
 					<Button
 						type="button"
 						variant="ghost"
@@ -1282,7 +1284,7 @@ function InteractiveListConfig({
 						<div className="flex items-center gap-1">
 							<Input
 								className="h-7 flex-1 text-[10px]"
-								placeholder="Section title"
+								placeholder="Título da seção"
 								value={section.title}
 								onChange={(e) => updateSectionTitle(si, e.target.value)}
 							/>
@@ -1301,7 +1303,7 @@ function InteractiveListConfig({
 								<div className="flex items-center gap-1">
 									<Input
 										className="h-6 flex-1 text-[10px]"
-										placeholder="Row title"
+										placeholder="Título da linha"
 										value={row.title}
 										onChange={(e) => updateRow(si, ri, "title", e.target.value)}
 									/>
@@ -1317,7 +1319,7 @@ function InteractiveListConfig({
 								</div>
 								<Input
 									className="h-6 text-[10px]"
-									placeholder="Description (optional)"
+									placeholder="Descrição (opcional)"
 									value={row.description ?? ""}
 									onChange={(e) =>
 										updateRow(si, ri, "description", e.target.value)
@@ -1332,7 +1334,7 @@ function InteractiveListConfig({
 							className="h-6 w-fit gap-1 px-1.5 text-[10px]"
 							onClick={() => addRow(si)}
 						>
-							<Plus className="size-2.5" /> Row
+							<Plus className="size-2.5" /> Linha
 						</Button>
 					</div>
 				))}
@@ -1340,7 +1342,7 @@ function InteractiveListConfig({
 			<ReplyWaitSettings
 				data={data}
 				onUpdate={onUpdate}
-				description="Waits for the contact to choose one of these list rows."
+				description="Aguarda o contato escolher uma destas linhas da lista."
 			/>
 		</>
 	);
@@ -1371,10 +1373,10 @@ function InteractiveQuickReplyConfig({
 
 	return (
 		<>
-			<Field label="Prompt Text">
+			<Field label="Texto da pergunta">
 				<Input
 					className="h-7 text-xs"
-					placeholder="Choose an option..."
+					placeholder="Escolha uma opção..."
 					value={data.bodyText ?? ""}
 					onChange={(e) => onUpdate({ bodyText: e.target.value })}
 				/>
@@ -1395,7 +1397,7 @@ function InteractiveQuickReplyConfig({
 					<div key={btn.id} className="flex items-center gap-1">
 						<Input
 							className="h-7 flex-1 text-xs"
-							placeholder={`Option ${i + 1}`}
+							placeholder={`Opção ${i + 1}`}
 							value={btn.text}
 							onChange={(e) => updateButton(i, e.target.value)}
 						/>
@@ -1414,7 +1416,7 @@ function InteractiveQuickReplyConfig({
 			<ReplyWaitSettings
 				data={data}
 				onUpdate={onUpdate}
-				description="Waits for the contact to choose one of these quick reply options."
+				description="Aguarda o contato escolher uma destas respostas rápidas."
 			/>
 		</>
 	);
@@ -1458,24 +1460,24 @@ function PollConfig({
 
 	return (
 		<>
-			<Field label="Question">
+			<Field label="Pergunta">
 				<Textarea
 					className="min-h-16 text-xs"
 					maxLength={255}
-					placeholder="Ask a question..."
+					placeholder="Faça uma pergunta..."
 					value={data.question ?? ""}
 					onChange={(event) => onUpdate({ question: event.target.value })}
 				/>
 				{!data.question?.trim() && (
 					<p className="text-[10px] text-destructive">
-						Question cannot be empty.
+						A pergunta não pode ficar vazia.
 					</p>
 				)}
 				<p className="text-[10px] text-muted-foreground">
 					{data.question?.length ?? 0}/255 characters
 				</p>
 			</Field>
-			<Field label={`Options (${options.length}/12)`}>
+			<Field label={`Opções (${options.length}/12)`}>
 				<div className="flex flex-col gap-1.5">
 					{options.map((option, index) => {
 						const trimmedLabel = option.text.trim();
@@ -1486,7 +1488,7 @@ function PollConfig({
 									<Input
 										className="h-7 flex-1 text-xs"
 										maxLength={100}
-										placeholder={`Option ${index + 1}`}
+										placeholder={`Opção ${index + 1}`}
 										value={option.text}
 										onChange={(event) =>
 											updateOption(index, event.target.value)
@@ -1498,7 +1500,7 @@ function PollConfig({
 										size="icon-xs"
 										disabled={index === 0}
 										onClick={() => moveOption(index, -1)}
-										aria-label={`Move option ${index + 1} up`}
+										aria-label={`Mover a opção ${index + 1} para cima`}
 									>
 										↑
 									</Button>
@@ -1508,7 +1510,7 @@ function PollConfig({
 										size="icon-xs"
 										disabled={index === options.length - 1}
 										onClick={() => moveOption(index, 1)}
-										aria-label={`Move option ${index + 1} down`}
+										aria-label={`Mover a opção ${index + 1} para baixo`}
 									>
 										↓
 									</Button>
@@ -1523,7 +1525,7 @@ function PollConfig({
 													options.filter((item) => item.id !== option.id),
 												)
 											}
-											aria-label={`Remove option ${index + 1}`}
+											aria-label={`Remover a opção ${index + 1}`}
 										>
 											<X className="size-3" />
 										</Button>
@@ -1531,12 +1533,12 @@ function PollConfig({
 								</div>
 								{!trimmedLabel && (
 									<p className="text-[10px] text-destructive">
-										Option cannot be empty.
+										A opção não pode ficar vazia.
 									</p>
 								)}
 								{isDuplicate && (
 									<p className="text-[10px] text-destructive">
-										Option labels must be unique.
+										Os rótulos das opções devem ser únicos.
 									</p>
 								)}
 							</div>
@@ -1556,7 +1558,7 @@ function PollConfig({
 							}
 						>
 							<Plus className="size-3.5" />
-							Add option
+							Adicionar opção
 						</Button>
 					)}
 				</div>
@@ -1564,7 +1566,7 @@ function PollConfig({
 			<ReplyWaitSettings
 				data={data}
 				onUpdate={onUpdate}
-				description="Waits for the contact to choose one of these poll options."
+				description="Aguarda o contato escolher uma destas opções da enquete."
 			/>
 		</>
 	);
@@ -1587,7 +1589,7 @@ function ConditionConfig({
 
 	return (
 		<>
-			<Field label="Field">
+			<Field label="Campo">
 				<Select
 					value={data.field ?? "message.text"}
 					onValueChange={(value) => {
@@ -1595,7 +1597,7 @@ function ConditionConfig({
 					}}
 				>
 					<SelectTrigger className="h-7 w-full text-xs" size="sm">
-						<SelectValue placeholder="Select variable" />
+						<SelectValue placeholder="Selecione a variável" />
 					</SelectTrigger>
 					<SelectContent>
 						{flowVars.map((variable) => {
@@ -1609,7 +1611,7 @@ function ConditionConfig({
 					</SelectContent>
 				</Select>
 			</Field>
-			<Field label="Operator">
+			<Field label="Operador">
 				<Select
 					value={data.operator ?? "contains"}
 					onValueChange={(value) =>
@@ -1620,17 +1622,17 @@ function ConditionConfig({
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
-						<SelectItem value="equals">equals</SelectItem>
-						<SelectItem value="contains">contains</SelectItem>
-						<SelectItem value="starts-with">starts with</SelectItem>
+						<SelectItem value="equals">é igual a</SelectItem>
+						<SelectItem value="contains">contém</SelectItem>
+						<SelectItem value="starts-with">começa com</SelectItem>
 						<SelectItem value="regex">regex</SelectItem>
 					</SelectContent>
 				</Select>
 			</Field>
-			<Field label="Value">
+			<Field label="Valor">
 				<Input
 					className="h-7 text-xs"
-					placeholder="Value to match"
+					placeholder="Valor a comparar"
 					value={data.value ?? ""}
 					onChange={(e) => onUpdate({ value: e.target.value })}
 				/>
@@ -1647,7 +1649,7 @@ function DelayConfig({
 	onUpdate: (d: Partial<FlowNodeData>) => void;
 }) {
 	return (
-		<Field label="Delay (seconds)">
+		<Field label="Aguardar (segundos)">
 			<Input
 				className="h-7 text-xs"
 				type="number"
@@ -1670,18 +1672,18 @@ function SetVariableConfig({
 }) {
 	return (
 		<>
-			<Field label="Variable Name">
+			<Field label="Nome da variável">
 				<Input
 					className="h-7 text-xs"
-					placeholder="myVar"
+					placeholder="minhaVariavel"
 					value={data.variableName ?? ""}
 					onChange={(e) => onUpdate({ variableName: e.target.value })}
 				/>
 			</Field>
-			<Field label="Value">
+			<Field label="Valor">
 				<Input
 					className="h-7 text-xs"
-					placeholder="Value"
+					placeholder="Valor"
 					value={data.variableValue ?? ""}
 					onChange={(e) => onUpdate({ variableValue: e.target.value })}
 				/>
@@ -1717,7 +1719,7 @@ function ReplyWaitSettings({
 
 	return (
 		<>
-			<Field label="Timeout (minutes)">
+			<Field label="Tempo limite (minutos)">
 				<Input
 					className="h-7 text-xs"
 					min={1}
@@ -1732,7 +1734,7 @@ function ReplyWaitSettings({
 				/>
 				<p className="text-[10px] text-muted-foreground">{description}</p>
 			</Field>
-			<Field label="Warnings before timeout">
+			<Field label="Avisos antes do tempo limite">
 				<div className="flex flex-col gap-2">
 					{warnings.map((warning, index) => {
 						const invalidTime =
@@ -1762,7 +1764,7 @@ function ReplyWaitSettings({
 										}}
 									/>
 									<span className="whitespace-nowrap text-[10px] text-muted-foreground">
-										minutes after waiting
+										minutos de espera
 									</span>
 									<Button
 										type="button"
@@ -1780,7 +1782,7 @@ function ReplyWaitSettings({
 								</div>
 								<Textarea
 									className="min-h-16 text-xs"
-									placeholder="Still there? Please reply before this session expires."
+									placeholder="Ainda está aí? Responda antes que esta sessão expire."
 									value={warning.message}
 									onChange={(e) => {
 										const nextWarnings = [...warnings];
@@ -1794,8 +1796,8 @@ function ReplyWaitSettings({
 								{(invalidTime || invalidMessage) && (
 									<p className="text-[10px] text-destructive">
 										{invalidTime
-											? "Warning time must be before the timeout."
-											: "Warning message cannot be empty."}
+											? "O tempo do aviso deve ser anterior ao tempo limite."
+											: "A mensagem do aviso não pode ficar vazia."}
 									</p>
 								)}
 							</div>
@@ -1818,11 +1820,11 @@ function ReplyWaitSettings({
 						}
 					>
 						<Plus className="size-3.5" />
-						Add warning
+						Adicionar aviso
 					</Button>
 				</div>
 				<p className="text-[10px] text-muted-foreground">
-					Warnings only send if the user has not replied yet.
+					Os avisos só são enviados se a pessoa ainda não tiver respondido.
 				</p>
 			</Field>
 		</>
@@ -1838,10 +1840,10 @@ function WaitForReplyConfig({
 }) {
 	return (
 		<>
-			<Field label="Variable Name">
+			<Field label="Nome da variável">
 				<Input
 					className="h-7 text-xs"
-					placeholder="reply"
+					placeholder="resposta"
 					value={data.variableName ?? "reply"}
 					onChange={(e) => onUpdate({ variableName: e.target.value })}
 				/>
@@ -1849,7 +1851,7 @@ function WaitForReplyConfig({
 			<ReplyWaitSettings
 				data={data}
 				onUpdate={onUpdate}
-				description="Pauses only for the same WhatsApp contact on the same device."
+				description="Pausa apenas para o mesmo contato do WhatsApp no mesmo dispositivo."
 			/>
 		</>
 	);
@@ -1866,26 +1868,26 @@ function ForwardConfig({
 
 	return (
 		<>
-			<Field label="Forward To">
+			<Field label="Encaminhar para">
 				<ContactCombobox
 					value={data.targetNumber ?? ""}
 					onChange={(jid) => onUpdate({ targetNumber: jid })}
 					includeGroups={false}
-					placeholder="Select contact..."
+					placeholder="Selecione o contato..."
 				/>
 			</Field>
-			<Field label="Or enter number manually">
+			<Field label="Ou informe o número manualmente">
 				<Input
 					className="h-7 text-xs"
-					placeholder="6281234567890"
+					placeholder="5511999999999"
 					value={data.targetNumber ?? ""}
 					onChange={(e) => onUpdate({ targetNumber: e.target.value })}
 				/>
 			</Field>
-			<Field label="Message Template (optional)">
+			<Field label="Modelo da mensagem (opcional)">
 				<Textarea
 					className="min-h-[48px] text-xs"
-					placeholder="Leave empty to forward the original message"
+					placeholder="Deixe vazio para encaminhar a mensagem original"
 					value={forwardData.messageTemplate ?? ""}
 					onChange={(e) =>
 						onUpdate({
@@ -1943,7 +1945,7 @@ function WebhookCallConfig({
 
 	return (
 		<>
-			<Field label="Method">
+			<Field label="Método">
 				<Select
 					value={data.webhookMethod ?? "POST"}
 					onValueChange={(value) =>
@@ -1970,7 +1972,7 @@ function WebhookCallConfig({
 					onChange={(e) => onUpdate({ webhookUrl: e.target.value })}
 				/>
 			</Field>
-			<Field label="Authentication">
+			<Field label="Autenticação">
 				<div className="flex flex-col gap-2">
 					<Select
 						value={auth.type}
@@ -1987,17 +1989,17 @@ function WebhookCallConfig({
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
-							<SelectItem value="none">None</SelectItem>
+							<SelectItem value="none">Nenhuma</SelectItem>
 							<SelectItem value="bearer">Bearer token</SelectItem>
-							<SelectItem value="basic">Basic auth</SelectItem>
-							<SelectItem value="api_key">API key</SelectItem>
+							<SelectItem value="basic">Autenticação básica</SelectItem>
+							<SelectItem value="api_key">Chave de API</SelectItem>
 						</SelectContent>
 					</Select>
 					{auth.type === "bearer" && (
 						<Input
 							className="h-7 text-xs"
 							placeholder={
-								auth.hasSecret ? "Stored token unchanged" : "Bearer token"
+								auth.hasSecret ? "Token salvo, sem alteração" : "Token Bearer"
 							}
 							type="password"
 							value={auth.secretValue ?? ""}
@@ -2010,7 +2012,7 @@ function WebhookCallConfig({
 						<div className="grid grid-cols-2 gap-2">
 							<Input
 								className="h-7 text-xs"
-								placeholder="Username"
+								placeholder="Usuário"
 								value={auth.username ?? ""}
 								onChange={(e) =>
 									updateAuth({ ...auth, username: e.target.value })
@@ -2019,7 +2021,7 @@ function WebhookCallConfig({
 							<Input
 								className="h-7 text-xs"
 								placeholder={
-									auth.hasSecret ? "Stored password unchanged" : "Password"
+									auth.hasSecret ? "Senha salva, sem alteração" : "Senha"
 								}
 								type="password"
 								value={auth.secretValue ?? ""}
@@ -2042,7 +2044,9 @@ function WebhookCallConfig({
 							<Input
 								className="h-7 text-xs"
 								placeholder={
-									auth.hasSecret ? "Stored key unchanged" : "API key value"
+									auth.hasSecret
+										? "Chave salva, sem alteração"
+										: "Valor da chave de API"
 								}
 								type="password"
 								value={auth.secretValue ?? ""}
@@ -2053,24 +2057,24 @@ function WebhookCallConfig({
 						</div>
 					)}
 					<p className="text-[10px] text-muted-foreground">
-						Auth secrets are encrypted on save. Use custom headers only for
-						non-secret values.
+						Os segredos de autenticação são criptografados ao salvar. Use
+						cabeçalhos personalizados só para valores que não sejam segredo.
 					</p>
 				</div>
 			</Field>
-			<Field label="Custom headers">
+			<Field label="Cabeçalhos personalizados">
 				<div className="flex flex-col gap-2">
 					{headers.map((header, index) => (
 						<div key={header.id} className="flex items-center gap-2">
 							<Input
 								className="h-7 text-xs"
-								placeholder="Header"
+								placeholder="Cabeçalho"
 								value={header.key}
 								onChange={(e) => updateHeader(index, { key: e.target.value })}
 							/>
 							<Input
 								className="h-7 text-xs"
-								placeholder="Value"
+								placeholder="Valor"
 								value={header.value}
 								onChange={(e) => updateHeader(index, { value: e.target.value })}
 							/>
@@ -2106,10 +2110,280 @@ function WebhookCallConfig({
 						}
 					>
 						<Plus className="size-3.5" />
-						Add header
+						Adicionar cabeçalho
 					</Button>
 				</div>
 			</Field>
+		</>
+	);
+}
+
+function TagNameConfig({
+	tagName,
+	hint,
+	onUpdate,
+}: {
+	tagName?: string;
+	hint: string;
+	onUpdate: (d: Partial<FlowNodeData>) => void;
+}) {
+	const trpc = useTRPC();
+	const { data: tags = [] } = useSuspenseQuery(
+		trpc.contact.listTags.queryOptions(),
+	);
+	return (
+		<Field label="Nome da tag">
+			<Input
+				className="h-7 text-xs"
+				placeholder="ex.: aguardando-pagamento"
+				list="flow-tag-names"
+				maxLength={64}
+				value={tagName ?? ""}
+				onChange={(e) => onUpdate({ tagName: e.target.value })}
+			/>
+			<datalist id="flow-tag-names">
+				{tags.map((tag) => (
+					<option key={tag.id} value={tag.name} />
+				))}
+			</datalist>
+			<p className="text-[10px] text-muted-foreground">{hint}</p>
+		</Field>
+	);
+}
+
+function SendEmailConfig({
+	data,
+	onUpdate,
+}: {
+	data: ActionNodeData;
+	onUpdate: (d: Partial<FlowNodeData>) => void;
+}) {
+	return (
+		<>
+			<Field label="Para (opcional)">
+				<Input
+					className="h-7 text-xs"
+					placeholder="{{email}} — e-mail do contato"
+					value={data.emailTo ?? ""}
+					onChange={(e) => onUpdate({ emailTo: e.target.value })}
+				/>
+				<p className="text-[10px] text-muted-foreground">
+					Vazio usa a variável {"{{email}}"} do contato. Aceita variáveis, ex.:{" "}
+					{"{{variables.email}}"}.
+				</p>
+			</Field>
+			<Field label="Assunto">
+				<Input
+					className="h-7 text-xs"
+					placeholder="ex.: Seu pedido foi aprovado"
+					value={data.emailSubject ?? ""}
+					onChange={(e) => onUpdate({ emailSubject: e.target.value })}
+				/>
+			</Field>
+			<Field label="Corpo do e-mail">
+				<Textarea
+					className="min-h-[80px] text-xs"
+					placeholder={
+						"Olá!\n\nUse {{variavel}} para inserir valores do fluxo."
+					}
+					value={data.emailBody ?? ""}
+					onChange={(e) => onUpdate({ emailBody: e.target.value })}
+				/>
+				<p className="text-[10px] text-muted-foreground">
+					Enviado pelo SMTP configurado nas configurações. Assunto e corpo
+					aceitam {"{{variavel}}"}.
+				</p>
+			</Field>
+		</>
+	);
+}
+
+function IgTextField({
+	data,
+	label,
+	placeholder,
+	onUpdate,
+}: {
+	data: ActionNodeData;
+	label: string;
+	placeholder: string;
+	onUpdate: (d: Partial<FlowNodeData>) => void;
+}) {
+	return (
+		<Field label={label}>
+			<Textarea
+				className="min-h-[80px] text-xs"
+				placeholder={placeholder}
+				value={data.igText ?? ""}
+				onChange={(e) => onUpdate({ igText: e.target.value })}
+			/>
+			<p className="text-[10px] text-muted-foreground">
+				Aceita variáveis: {"{{username}}"}, {"{{nome}}"}, {"{{comentario}}"}.
+			</p>
+		</Field>
+	);
+}
+
+function IgSendDmConfig({
+	data,
+	onUpdate,
+}: {
+	data: ActionNodeData;
+	onUpdate: (d: Partial<FlowNodeData>) => void;
+}) {
+	return (
+		<>
+			<IgTextField
+				data={data}
+				label="Texto da DM"
+				placeholder="Oi, {{username}}! Toque no botão para receber o link."
+				onUpdate={onUpdate}
+			/>
+			<Field label="Modo de envio">
+				<Select
+					value={data.igDmMode ?? "auto"}
+					onValueChange={(value) =>
+						onUpdate({
+							igDmMode: value as ActionNodeData["igDmMode"],
+						})
+					}
+				>
+					<SelectTrigger className="h-7 w-full text-xs" size="sm">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value="auto">
+							Automático (resposta privada no comentário, depois DM)
+						</SelectItem>
+						<SelectItem value="dm">Sempre DM</SelectItem>
+						<SelectItem value="private_reply">
+							Sempre resposta privada ao comentário
+						</SelectItem>
+					</SelectContent>
+				</Select>
+			</Field>
+			<Field label="Botão de link (opcional)">
+				<Input
+					className="h-7 text-xs"
+					placeholder="Rótulo, ex.: Abrir link"
+					value={data.igButtonLabel ?? ""}
+					onChange={(e) => onUpdate({ igButtonLabel: e.target.value })}
+				/>
+				<Input
+					className="mt-1 h-7 text-xs"
+					placeholder="https://..."
+					value={data.igButtonUrl ?? ""}
+					onChange={(e) => onUpdate({ igButtonUrl: e.target.value })}
+				/>
+			</Field>
+			<Field label="Resposta rápida (opcional, sem botão de link)">
+				<Input
+					className="h-7 text-xs"
+					placeholder="ex.: Quero receber"
+					value={data.igQuickReplyLabel ?? ""}
+					onChange={(e) => onUpdate({ igQuickReplyLabel: e.target.value })}
+				/>
+				<p className="text-[10px] text-muted-foreground">
+					Combine com o bloco Aguardar resposta para continuar o fluxo quando a
+					pessoa tocar.
+				</p>
+			</Field>
+		</>
+	);
+}
+
+function IgSendMediaConfig({
+	data,
+	onUpdate,
+}: {
+	data: ActionNodeData;
+	onUpdate: (d: Partial<FlowNodeData>) => void;
+}) {
+	return (
+		<>
+			<Field label="Tipo de mídia">
+				<Select
+					value={data.igMediaType ?? "image"}
+					onValueChange={(value) =>
+						onUpdate({
+							igMediaType: value as ActionNodeData["igMediaType"],
+						})
+					}
+				>
+					<SelectTrigger className="h-7 w-full text-xs" size="sm">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value="image">Imagem</SelectItem>
+						<SelectItem value="video">Vídeo</SelectItem>
+						<SelectItem value="audio">Áudio</SelectItem>
+					</SelectContent>
+				</Select>
+			</Field>
+			<Field label="URL pública da mídia">
+				<Input
+					className="h-7 text-xs"
+					placeholder="https://..."
+					value={data.igMediaUrl ?? ""}
+					onChange={(e) => onUpdate({ igMediaUrl: e.target.value })}
+				/>
+			</Field>
+			<IgTextField
+				data={data}
+				label="Texto antes da mídia (opcional)"
+				placeholder="Olha isso, {{username}}!"
+				onUpdate={onUpdate}
+			/>
+		</>
+	);
+}
+
+function TriggerInstagramConfig({
+	data,
+	onUpdate,
+}: {
+	data: TriggerNodeData;
+	onUpdate: (d: Partial<FlowNodeData>) => void;
+}) {
+	const isComment = data.triggerKind === "instagram_comment";
+	return (
+		<>
+			<Field label="Correspondência da palavra-chave">
+				<Select
+					value={data.matchType ?? "contains"}
+					onValueChange={(value) =>
+						onUpdate({
+							matchType: value as TriggerNodeData["matchType"],
+						})
+					}
+				>
+					<SelectTrigger className="h-7 w-full text-xs" size="sm">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value="contains">Contém a palavra-chave</SelectItem>
+						<SelectItem value="exact">Texto exato</SelectItem>
+						<SelectItem value="any">Qualquer texto</SelectItem>
+					</SelectContent>
+				</Select>
+			</Field>
+			{data.matchType !== "any" && (
+				<TriggerKeywordConfig data={data} onUpdate={onUpdate} />
+			)}
+			{isComment && (
+				<Field label="Post específico (opcional)">
+					<Input
+						className="h-7 text-xs"
+						placeholder="ID da mídia; vazio = qualquer post"
+						value={data.postId ?? ""}
+						onChange={(e) => onUpdate({ postId: e.target.value })}
+					/>
+				</Field>
+			)}
+			<p className="text-[10px] text-muted-foreground">
+				O fluxo precisa estar vinculado à conta do Instagram (campo Dispositivo
+				do fluxo) e ativo para disparar.
+			</p>
 		</>
 	);
 }
@@ -2128,7 +2402,7 @@ function TriggerConfigForm({
 	const kind = data.triggerKind ?? "keyword";
 	return (
 		<div className="flex flex-col gap-3">
-			<Field label="Trigger Type">
+			<Field label="Tipo de gatilho">
 				<Select
 					value={kind}
 					onValueChange={(value) =>
@@ -2139,10 +2413,17 @@ function TriggerConfigForm({
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
-						<SelectItem value="keyword">Keyword Match</SelectItem>
-						<SelectItem value="any_message">Any Message</SelectItem>
+						<SelectItem value="keyword">Palavra-chave</SelectItem>
+						<SelectItem value="any_message">Qualquer mensagem</SelectItem>
 						<SelectItem value="webhook">Webhook</SelectItem>
-						<SelectItem value="schedule">Schedule</SelectItem>
+						<SelectItem value="schedule">Agendamento</SelectItem>
+						<SelectItem value="instagram_comment">
+							Comentário no Instagram
+						</SelectItem>
+						<SelectItem value="instagram_dm">DM no Instagram</SelectItem>
+						<SelectItem value="instagram_story">
+							Resposta a story no Instagram
+						</SelectItem>
 					</SelectContent>
 				</Select>
 			</Field>
@@ -2161,10 +2442,15 @@ function TriggerConfigForm({
 			{kind === "schedule" && (
 				<TriggerScheduleConfig data={data} onUpdate={onUpdate} />
 			)}
+			{(kind === "instagram_comment" ||
+				kind === "instagram_dm" ||
+				kind === "instagram_story") && (
+				<TriggerInstagramConfig data={data} onUpdate={onUpdate} />
+			)}
 			{kind === "any_message" && (
 				<p className="text-[10px] text-muted-foreground">
-					Fires on each incoming message that matches the selected chat scope
-					and tag filters.
+					Dispara a cada mensagem recebida que combine com o escopo de conversa
+					selecionado e com os filtros de tag.
 				</p>
 			)}
 		</div>
@@ -2257,6 +2543,22 @@ function LogicConfigForm({
 					currentNodeId={currentNodeId}
 				/>
 			);
+		case "tag-condition":
+			return (
+				<TagNameConfig
+					tagName={data.tagName}
+					hint="Na execução, segue pela saída “sim” se o contato tiver a tag naquele momento; senão, pela saída “não”."
+					onUpdate={onUpdate}
+				/>
+			);
+		case "ig-follower-condition":
+			return (
+				<p className="text-[10px] text-muted-foreground">
+					Consulta a Meta na execução: segue pela saída “sim” se a pessoa segue
+					o perfil conectado; senão, pela saída “não” (use para pedir para
+					seguir antes de entregar o link).
+				</p>
+			);
 		case "delay":
 			return <DelayConfig data={data} onUpdate={onUpdate} />;
 		case "set-variable":
@@ -2266,7 +2568,7 @@ function LogicConfigForm({
 		default:
 			return (
 				<p className="text-[10px] text-muted-foreground">
-					No configuration needed
+					Nenhuma configuração necessária
 				</p>
 			);
 	}
@@ -2284,10 +2586,41 @@ function ActionConfigForm({
 			return <ForwardConfig data={data} onUpdate={onUpdate} />;
 		case "webhook-call":
 			return <WebhookCallConfig data={data} onUpdate={onUpdate} />;
+		case "add-tag":
+			return (
+				<TagNameConfig
+					tagName={data.tagName}
+					hint="A tag é criada se ainda não existir e aplicada ao contato da conversa."
+					onUpdate={onUpdate}
+				/>
+			);
+		case "remove-tag":
+			return (
+				<TagNameConfig
+					tagName={data.tagName}
+					hint="Remove a tag do contato da conversa, se ele a tiver."
+					onUpdate={onUpdate}
+				/>
+			);
+		case "send-email":
+			return <SendEmailConfig data={data} onUpdate={onUpdate} />;
+		case "ig-send-dm":
+			return <IgSendDmConfig data={data} onUpdate={onUpdate} />;
+		case "ig-reply-comment":
+			return (
+				<IgTextField
+					data={data}
+					label="Resposta pública no comentário"
+					placeholder="Te chamei na DM, {{username}}!"
+					onUpdate={onUpdate}
+				/>
+			);
+		case "ig-send-media":
+			return <IgSendMediaConfig data={data} onUpdate={onUpdate} />;
 		default:
 			return (
 				<p className="text-[10px] text-muted-foreground">
-					No configuration needed
+					Nenhuma configuração necessária
 				</p>
 			);
 	}
@@ -2305,7 +2638,7 @@ export function NodeConfigPanel({
 	if (!node) {
 		return (
 			<div className="flex h-full items-center justify-center text-muted-foreground text-xs">
-				Select a node to edit
+				Selecione um bloco para editar
 			</div>
 		);
 	}
@@ -2374,9 +2707,9 @@ export function NodeConfigPanel({
 
 	return (
 		<div className="flex flex-col gap-3 p-3">
-			<SectionTitle>Node Properties</SectionTitle>
+			<SectionTitle>Propriedades do bloco</SectionTitle>
 			{!isTriggerNode && (
-				<Field label="Label">
+				<Field label="Rótulo">
 					<Input
 						className="h-7 text-xs"
 						value={data.label}
@@ -2396,7 +2729,7 @@ export function NodeConfigPanel({
 						onClick={() => onDelete(node.id)}
 					>
 						<Trash2 className="size-3" />
-						Delete Node
+						Excluir bloco
 					</Button>
 				</>
 			)}

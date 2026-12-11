@@ -13,7 +13,7 @@ dist
 **/.turbo
 .env
 .env.*
-!.env.docker.example
+!.env.example
 .DS_Store
 coverage
 **/coverage

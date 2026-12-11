@@ -1,0 +1,369 @@
+# CRM único — guia de instalação na VPS
+
+Guia passo a passo para colocar o CRM no ar na sua VPS: WhatsApp (QR e/ou
+oficial), Instagram, e-mail, webhook do Getfy com recuperação de Pix e
+importação de contatos por CSV. Tudo roda em Docker, com um PostgreSQL 17
+**novo e separado** (container e volume próprios) — ele **não** usa nem mexe
+no Postgres que já existe na sua VPS.
+
+> ⚠️ **Risco do WhatsApp não oficial (QR/Baileys):** conectar por QR usa a
+> biblioteca Baileys, que não é oficial da Meta. O número pode ser
+> **restringido ou banido**, principalmente com disparo em massa para quem
+> nunca falou com você. Comece com um **número de teste**, aqueça o número
+> com conversas normais, evite spam e, para operação séria, migre para o
+> **WhatsApp oficial (Meta Cloud API)** — o CRM suporta os dois.
+
+## O que você precisa
+
+- VPS com **2 vCPU e 2–4 GB de RAM** (4 GB é mais confortável para o build),
+  Ubuntu/Debian recente, acesso SSH com `sudo`.
+- **Docker + Docker Compose v2** instalados:
+  ```bash
+  curl -fsSL https://get.docker.com | sh
+  docker --version && docker compose version
+  ```
+- Um **domínio ou subdomínio** (ex.: `crm.seudominio.com.br`) com registro
+  DNS **A** apontando para o IP da VPS. HTTPS é obrigatório para webhooks
+  (Getfy/Meta) e para o login funcionar direito.
+- Portas **80 e 443** livres na VPS para o proxy reverso (Caddy/Nginx).
+  As portas do CRM (3000/3001/5433) ficam só no `127.0.0.1`, atrás do proxy.
+
+## 1. Baixar o código
+
+```bash
+git clone https://github.com/reinaldorocha/whatsapp-flow.git crm-unico
+cd crm-unico
+# Se o código estiver na branch crm-unico em vez da principal:
+# git checkout crm-unico
+```
+
+## 2. Configurar o `.env`
+
+```bash
+cp .env.example .env
+nano .env
+```
+
+O `.env.example` está todo comentado em português. O mínimo para subir:
+
+1. **Domínio** — troque `crm.seudominio.com.br` pelo seu subdomínio em
+   `AUTH_URL`, `CORS_ORIGIN`, `PUBLIC_BASE_URL` e `VITE_SERVER_URL`
+   (os quatro iguais, com `https://`).
+2. **Segredos** — gere um valor novo para cada um e cole no lugar dos
+   `troque-...`:
+   ```bash
+   openssl rand -hex 24     # POSTGRES_PASSWORD, METRICS_TOKEN, GETFY_WEBHOOK_TOKEN
+   openssl rand -base64 32  # AUTH_SECRET e SETTINGS_ENCRYPTION_KEY (um para cada)
+   openssl rand -hex 16     # META_WEBHOOK_VERIFY_TOKEN, INSTAGRAM_WEBHOOK_VERIFY_TOKEN
+   ```
+   > A `SETTINGS_ENCRYPTION_KEY` cifra os segredos guardados no banco
+   > (token do Instagram etc.). Guarde uma cópia segura: se trocar depois,
+   > o que já foi gravado não decifra mais.
+3. **`ADMIN_EMAILS`** — seu e-mail (é com ele que você cria a conta admin).
+4. **SMTP** (para o bloco Enviar e-mail e convites) — preencha `SMTP_HOST`,
+   `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` e `SMTP_FROM` do seu provedor.
+   Porta 587 → `SMTP_SECURE=false`; porta 465 → `SMTP_SECURE=true`.
+   Sem SMTP o CRM sobe, mas nenhum e-mail sai.
+5. Opcional agora, dá para preencher depois: `GETFY_WEBHOOK_TOKEN`
+   (passo 7), `INSTAGRAM_*` (passo 8) e `META_*` (WhatsApp oficial).
+
+Nunca commite o `.env` (ele já está no `.gitignore`) nem compartilhe os
+segredos.
+
+## 3. Subir tudo com um comando
+
+```bash
+docker compose up -d --build
+docker compose ps
+```
+
+Isso sobe 4 serviços:
+
+| Serviço    | O que é                                             | Porta na VPS (só localhost) |
+|------------|-----------------------------------------------------|-----------------------------|
+| `postgres` | PostgreSQL 17 novo e separado, volume `postgres_data` | `127.0.0.1:5433`          |
+| `migrate`  | Aplica as migrações do banco e **sai** (normal ele aparecer como `Exited (0)`) | — |
+| `server`   | API: WhatsApp, fluxos, webhooks Getfy/Instagram     | `127.0.0.1:3000`            |
+| `web`      | Painel do CRM                                       | `127.0.0.1:3001`            |
+
+A migração roda sozinha antes do servidor subir — não precisa rodar nada à
+mão. Para rodar manualmente um dia (ex.: depois de atualizar):
+`docker compose run --rm migrate`.
+
+Teste rápido na própria VPS:
+
+```bash
+curl -I http://127.0.0.1:3001   # painel
+curl -I http://127.0.0.1:3000   # API
+docker compose logs -f server   # acompanhar logs (Ctrl+C sai)
+```
+
+## 4. HTTPS com proxy reverso
+
+Painel e API ficam no **mesmo domínio**: o proxy manda `/api/*` e `/trpc/*`
+para o servidor (3000) e o resto para o painel (3001).
+
+### Opção A — Caddy (recomendado: HTTPS automático)
+
+Instale o Caddy e coloque no `/etc/caddy/Caddyfile`:
+
+```caddyfile
+crm.seudominio.com.br {
+	@api path /api/* /trpc/*
+	handle @api {
+		reverse_proxy 127.0.0.1:3000
+	}
+	handle {
+		reverse_proxy 127.0.0.1:3001
+	}
+}
+```
+
+```bash
+sudo systemctl reload caddy
+```
+
+### Opção B — Nginx + Certbot
+
+```nginx
+server {
+    listen 80;
+    server_name crm.seudominio.com.br;
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # Eventos em tempo real (SSE) do painel:
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+    }
+    location /trpc/ {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+    location / {
+        proxy_pass http://127.0.0.1:3001;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+Depois: `sudo certbot --nginx -d crm.seudominio.com.br` (instala o HTTPS e
+redireciona o HTTP). Com Traefik, a ideia é a mesma: um router para
+`PathPrefix(/api) || PathPrefix(/trpc)` → porta 3000 e outro para o resto →
+porta 3001, com o certificado Let's Encrypt do Traefik.
+
+Abra `https://crm.seudominio.com.br` — a tela de login deve aparecer.
+
+## 5. Criar a conta admin e a organização
+
+1. Na tela inicial, crie a conta (**Sign up**) com o e-mail que você colocou
+   em `ADMIN_EMAILS`.
+2. Crie a **organização** (ex.: o nome da sua operação). É dentro dela que
+   ficam dispositivos, fluxos, contatos e a integração com o Getfy.
+3. (Opcional) Convide outras pessoas em **Usuários** — o convite vai por
+   e-mail se o SMTP estiver configurado.
+
+## 6. Conectar o WhatsApp e testar o e-mail
+
+### WhatsApp por QR (comece com número de teste!)
+
+1. Menu **Dispositivos → Novo dispositivo** (WhatsApp via QR/Baileys).
+2. No celular do número de teste: WhatsApp → **Aparelhos conectados →
+   Conectar um aparelho** e leia o QR code da tela.
+3. Aguarde o status ficar conectado e mande uma mensagem de teste para
+   outro número seu. Confira se ela aparece na **Caixa de entrada**.
+
+> Reforçando o aviso do topo: número de teste primeiro, nada de disparo em
+> massa para desconhecidos, e planeje migrar para o número **oficial da
+> Meta** (preencha as variáveis `META_*` do `.env` e conecte o dispositivo
+> oficial pela tela de Dispositivos) quando for operar pra valer.
+
+### E-mail (SMTP)
+
+1. Se ainda não preencheu o SMTP no `.env`, preencha e recrie o servidor:
+   `docker compose up -d server` (ou configure direto em
+   **Configurações → Email / SMTP**, que sobrescreve o `.env`).
+2. Em **Configurações → Email / SMTP**, informe um e-mail seu em
+   *Test recipient* e envie o teste. Chegou? O bloco **Enviar e-mail** dos
+   fluxos já funciona.
+
+## 7. Getfy: webhook + fluxos de recuperação de Pix
+
+Detalhes da integração: [docs/INTEGRACAO-GETFY-E-CSV.md](docs/INTEGRACAO-GETFY-E-CSV.md).
+
+### 7.1 Cadastrar o webhook
+
+1. No CRM, menu **Webhooks → seção “Integração Getfy (checkout)”**: copie a
+   URL pronta, no formato
+   `https://crm.seudominio.com.br/api/integracoes/getfy/<tenantId>/webhook`
+   (o `<tenantId>` é o id da sua organização — já vem preenchido).
+2. No painel do Getfy (**Integrações → Webhooks**), crie um webhook com essa
+   URL e marque pelo menos **Pix gerado** e **Pedido pago**.
+3. No campo de token do webhook do Getfy, cole o mesmo valor de
+   `GETFY_WEBHOOK_TOKEN` do seu `.env` (o Getfy envia como
+   `Authorization: Bearer <token>`; sem token dos dois lados o endpoint
+   aceita qualquer um — não deixe assim em produção).
+
+### 7.2 Fluxo 1 — “Recuperação Pix” (evento Pix gerado)
+
+Menu **Fluxos → Novo fluxo**, dispositivo = seu WhatsApp conectado, gatilho
+do tipo **Webhook** (quem dispara é o mapeamento do Getfy, não a URL do
+gatilho). Monte nesta ordem e **publique/ative** o fluxo:
+
+1. **Adicionar tag** → `pagamento-pendente`
+2. **Adicionar tag** → `pagamento-pendente-{{pedido_id}}`
+   (a tag com o número do pedido evita misturar dois Pix do mesmo cliente)
+3. **Aguardar (delay)** → `1800` segundos (30 minutos)
+4. **Condição por tag** → `pagamento-pendente-{{pedido_id}}`
+   - Saída **Sim** (ainda não pagou) → blocos 5 e 6
+   - Saída **Não** (já pagou) → nada (fim do fluxo)
+5. **Texto** (WhatsApp) com o lembrete, por exemplo:
+   > Oi {{nome}}! Vi que seu Pix de {{valor_formatado}} do {{produto}}
+   > ainda está pendente. Para garantir o seu acesso, é só pagar por aqui:
+   > {{pix_copia_e_cola}}
+   >
+   > Se já pagou, pode ignorar esta mensagem. Qualquer dúvida, me chama!
+6. **Enviar e-mail** → Para: (vazio, usa o e-mail do contato) ·
+   Assunto: `Seu Pix do {{produto}} está pendente` · Corpo:
+   > Oi {{nome}}, seu pedido {{pedido_id}} de {{valor_formatado}} está
+   > aguardando o pagamento do Pix. Código Pix copia e cola:
+   > {{pix_copia_e_cola}} — ou finalize pelo link: {{checkout_url}}
+
+Variáveis disponíveis: `{{nome}}`, `{{email}}`, `{{telefone}}`,
+`{{pedido_id}}`, `{{produto}}`, `{{valor_formatado}}`,
+`{{pix_copia_e_cola}}`, `{{checkout_url}}` e outras (lista completa no doc
+da integração).
+
+### 7.3 Fluxo 2 — “Pedido pago” (evento Pedido pago)
+
+Novo fluxo, mesmo dispositivo, gatilho **Webhook**, publique/ative:
+
+1. **Remover tag** → `pagamento-pendente`
+2. **Remover tag** → `pagamento-pendente-{{pedido_id}}`
+3. **Adicionar tag** → `compra-aprovada`
+4. (Opcional) **Texto** de boas-vindas/confirmação:
+   > Pagamento confirmado, {{nome}}! 🎉 Seu acesso ao {{produto}} já está
+   > liberado. Qualquer dúvida, é só chamar por aqui.
+
+É a remoção da tag no passo 2 que faz a condição do Fluxo 1 responder “Não”
+e **nenhum lembrete sair** para quem pagou dentro dos 30 minutos.
+
+### 7.4 Ligar os eventos aos fluxos
+
+De volta em **Webhooks → Integração Getfy**, escolha:
+
+- **Pix gerado** → fluxo “Recuperação Pix”
+- **Pedido pago** → fluxo “Pedido pago”
+
+Teste de verdade: faça uma compra de teste no seu checkout gerando um Pix
+(sem pagar) e confira em **Webhooks** os últimos eventos recebidos, o
+contato criado em **Contatos** com as tags, e o lembrete chegando depois da
+espera (para testar rápido, baixe o delay para 60 segundos num fluxo de
+teste). Depois pague um Pix de teste e confirme que **não** chega lembrete.
+Webhook repetido do mesmo pedido não dispara duas vezes (idempotência).
+
+## 8. Instagram
+
+Resumo: crie o app na Meta com **login do Instagram**, cadastre a URI de
+redirecionamento `https://crm.seudominio.com.br/api/instagram/oauth/callback`
+e o webhook `https://crm.seudominio.com.br/api/instagram/webhook`, preencha
+`INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET` e
+`INSTAGRAM_WEBHOOK_VERIFY_TOKEN` no `.env`, recrie o servidor
+(`docker compose up -d server`) e conecte a conta no menu **Instagram**.
+Passo a passo completo, permissões, janela de 24h e revisão do app:
+[docs/INSTAGRAM.md](docs/INSTAGRAM.md).
+
+## 9. Importar contatos por CSV
+
+Menu **Contatos → Importar CSV**: escolha o dispositivo, envie o arquivo ou
+cole o conteúdo, veja a prévia e importe. Formato (cabeçalho obrigatório):
+
+```csv
+nome;telefone;email;tags
+Maria Silva;(86) 99999-0000;maria@email.com;cliente-vip, pix-pendente
+João;5511988887777;joao@email.com;lead
+```
+
+Quem já existe (mesmo telefone) é atualizado, nunca duplicado. Detalhes no
+[doc da integração](docs/INTEGRACAO-GETFY-E-CSV.md).
+
+> Importar contato não é permissão para spam: dispare só para quem tem
+> relação com você, senão o número cai (ver aviso de banimento no topo).
+
+## 10. Backup, atualização e operação
+
+**Backup do banco** (rode com frequência e guarde fora da VPS):
+
+```bash
+docker compose exec postgres pg_dump -U crm crm_unico | gzip > backup-crm-$(date +%F).sql.gz
+```
+
+Restaurar num banco vazio:
+`gunzip -c backup-crm-AAAA-MM-DD.sql.gz | docker compose exec -T postgres psql -U crm crm_unico`
+
+Os arquivos de mídia ficam no volume `uploads_data`; o banco, no volume
+`postgres_data`. **Nunca** rode `docker compose down -v` em produção: o
+`-v` apaga os volumes (banco e uploads).
+
+**Atualizar o CRM:**
+
+```bash
+git pull
+docker compose up -d --build   # rebuild + migração automática na subida
+docker compose ps && docker compose logs -f server
+```
+
+**Comandos do dia a dia:**
+
+```bash
+docker compose ps                 # status dos serviços
+docker compose logs -f server     # logs da API/WhatsApp/webhooks
+docker compose restart server     # reiniciar só a API
+docker compose down               # parar tudo (sem apagar dados)
+```
+
+## 11. Problemas comuns
+
+- **O painel abre mas o login falha / volta para a tela de login** —
+  confira se `AUTH_URL`, `CORS_ORIGIN`, `PUBLIC_BASE_URL` e
+  `VITE_SERVER_URL` estão todos com o domínio HTTPS certo e
+  `AUTH_USE_SECURE_COOKIES=true`. Mudou `VITE_SERVER_URL`? Precisa de
+  `docker compose up -d --build` (ele é embutido no build do painel).
+- **Webhook do Getfy não chega** — veja **Webhooks → últimos eventos** no
+  CRM e `docker compose logs -f server`. Causas comuns: URL com domínio ou
+  `<tenantId>` errado, token diferente do `GETFY_WEBHOOK_TOKEN`, fluxo não
+  mapeado/pausado/sem dispositivo (o evento é registrado e respondido com
+  200 mesmo assim, para não quebrar o checkout), ou o proxy não mandando
+  `/api/*` para a porta 3000.
+- **QR code cai / WhatsApp desconecta** — celular sem internet ou aparelho
+  desconectado no app (Aparelhos conectados). Reconecte em **Dispositivos**
+  lendo um QR novo. Se o número foi restringido/banido, não insista no
+  mesmo número: use outro e reveja o volume/tipo de disparo — ou migre para
+  o oficial da Meta.
+- **E-mail não sai** — teste em **Configurações → Email / SMTP** e leia o
+  erro. Geralmente é host/porta/`SMTP_SECURE` trocados (587 = `false`,
+  465 = `true`), senha de app exigida pelo provedor, ou `SMTP_FROM` de um
+  domínio que o provedor não autoriza. Lembre que o SMTP salvo na tela
+  sobrescreve o do `.env`.
+- **Token do Instagram expira / conta desconecta** — o token de longa
+  duração dura ~60 dias e o CRM renova sozinho quando está para vencer;
+  se mesmo assim cair, use o botão **Renovar token** na tela do Instagram
+  ou reconecte a conta. Confira também se `INSTAGRAM_APP_SECRET` e o
+  verify token batem com o app na Meta.
+- **Porta ocupada na subida** (`address already in use`) — outro serviço da
+  VPS usa 3000/3001/5433. Troque `SERVER_PORT`/`WEB_PORT`/`POSTGRES_PORT`
+  no `.env` (e ajuste o proxy para as novas portas de painel/API).
+- **Servidor não sobe reclamando de variável** — falta segredo no `.env`
+  (`POSTGRES_PASSWORD`, `AUTH_SECRET` com 32+ caracteres,
+  `SETTINGS_ENCRYPTION_KEY` em base64 de 32 bytes). O erro no
+  `docker compose logs server` diz qual é.

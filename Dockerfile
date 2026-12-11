@@ -32,8 +32,13 @@ COPY packages/whatsapp/package.json ./packages/whatsapp/package.json
 RUN bun install --frozen-lockfile --production --ignore-scripts
 
 FROM deps AS builder
+# Variáveis VITE_* são embutidas no painel durante o build (não em runtime).
 ARG VITE_SERVER_URL=http://localhost:3000
+ARG VITE_META_APP_ID=
+ARG VITE_META_EMBEDDED_SIGNUP_CONFIG_ID=
 ENV VITE_SERVER_URL=$VITE_SERVER_URL
+ENV VITE_META_APP_ID=$VITE_META_APP_ID
+ENV VITE_META_EMBEDDED_SIGNUP_CONFIG_ID=$VITE_META_EMBEDDED_SIGNUP_CONFIG_ID
 COPY . .
 RUN bun run build
 

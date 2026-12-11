@@ -9,6 +9,7 @@ import {
 	useReactFlow,
 } from "@xyflow/react";
 import {
+	Camera,
 	Clock,
 	File,
 	Forward,
@@ -19,6 +20,7 @@ import {
 	Image,
 	List,
 	type LucideIcon,
+	Mail,
 	MapPin,
 	MessageCircleReply,
 	MessageSquare,
@@ -27,6 +29,9 @@ import {
 	Send,
 	Shuffle,
 	StopCircle,
+	Tag,
+	Tags,
+	TagX,
 	ThumbsUp,
 	Trash2,
 	Variable,
@@ -44,7 +49,14 @@ export type NodeCategory =
 	| "logic"
 	| "action";
 
-export type TriggerKind = "keyword" | "any_message" | "webhook" | "schedule";
+export type TriggerKind =
+	| "keyword"
+	| "any_message"
+	| "webhook"
+	| "schedule"
+	| "instagram_comment"
+	| "instagram_dm"
+	| "instagram_story";
 
 export interface TriggerNodeData {
 	id: "trigger";
@@ -60,6 +72,10 @@ export interface TriggerNodeData {
 	chatScope?: "any" | "private" | "groups";
 	groupTagIds?: string[];
 	senderTagIds?: string[];
+	/** Instagram: contains = contém, exact = exata, any = qualquer texto. */
+	matchType?: "contains" | "exact" | "any";
+	/** Instagram: post específico (media id); vazio = qualquer post. */
+	postId?: string;
 }
 
 export interface MessageNodeData {
@@ -117,6 +133,8 @@ export interface LogicNodeData {
 	id: string;
 	nodeType:
 		| "condition"
+		| "tag-condition"
+		| "ig-follower-condition"
 		| "delay"
 		| "set-variable"
 		| "wait-for-reply"
@@ -124,6 +142,7 @@ export interface LogicNodeData {
 	label: string;
 	category: "logic";
 	field?: string;
+	tagName?: string;
 	operator?: "equals" | "contains" | "starts-with" | "regex";
 	value?: string;
 	delaySeconds?: number;
@@ -157,7 +176,16 @@ export type WebhookHeader = {
 
 export interface ActionNodeData {
 	id: string;
-	nodeType: "forward" | "webhook-call" | "end";
+	nodeType:
+		| "forward"
+		| "webhook-call"
+		| "end"
+		| "add-tag"
+		| "remove-tag"
+		| "send-email"
+		| "ig-send-dm"
+		| "ig-reply-comment"
+		| "ig-send-media";
 	label: string;
 	category: "action";
 	targetNumber?: string;
@@ -165,6 +193,18 @@ export interface ActionNodeData {
 	webhookUrl?: string;
 	webhookAuth?: WebhookAuthConfig;
 	webhookHeaders?: WebhookHeader[] | Record<string, string>;
+	tagName?: string;
+	emailTo?: string;
+	emailSubject?: string;
+	emailBody?: string;
+	/** Instagram: texto da DM/resposta/legenda. */
+	igText?: string;
+	igButtonLabel?: string;
+	igButtonUrl?: string;
+	igQuickReplyLabel?: string;
+	igDmMode?: "auto" | "dm" | "private_reply";
+	igMediaUrl?: string;
+	igMediaType?: "image" | "audio" | "video";
 }
 
 export type FlowNodeData =
@@ -209,7 +249,7 @@ export function getInteractiveOptionHandles(
 	return options.map((option, index) => ({
 		id: `option:${option.id}`,
 		optionId: option.id,
-		label: option.label.trim() || `Option ${index + 1}`,
+		label: option.label.trim() || `Opção ${index + 1}`,
 		index: index + 1,
 	}));
 }
@@ -268,7 +308,10 @@ function BaseFlowNode({
 	const c = categoryAccents[category];
 	const { deleteElements } = useReactFlow();
 	const isTrigger = data.category === "trigger";
-	const isCondition = data.nodeType === "condition";
+	const isCondition =
+		data.nodeType === "condition" ||
+		data.nodeType === "tag-condition" ||
+		data.nodeType === "ig-follower-condition";
 	const isEnd = data.nodeType === "end";
 	const optionHandles = getInteractiveOptionHandles(data);
 
@@ -309,7 +352,7 @@ function BaseFlowNode({
 							event.stopPropagation();
 							deleteElements({ nodes: [{ id: data.id }] });
 						}}
-						aria-label="Delete node"
+						aria-label="Excluir bloco"
 					>
 						<Trash2 className="size-3" />
 					</Button>
@@ -319,7 +362,7 @@ function BaseFlowNode({
 			<div className="flex min-h-9 flex-col gap-1.5 px-3 py-2.5">
 				{children ?? (
 					<span className="text-[10px] text-muted-foreground">
-						Configure this step from the inspector.
+						Configure esta etapa no painel ao lado.
 					</span>
 				)}
 			</div>
@@ -341,11 +384,11 @@ function BaseFlowNode({
 						style={{ top: "68%" }}
 						className="flow-node-handle"
 					/>
-					<span className="absolute top-[30%] -right-9 rounded-md border bg-background px-1 text-[9px] text-muted-foreground shadow-xs">
-						true
+					<span className="absolute top-[30%] -right-8 rounded-md border bg-background px-1 text-[9px] text-muted-foreground shadow-xs">
+						sim
 					</span>
-					<span className="absolute top-[60%] -right-10 rounded-md border bg-background px-1 text-[9px] text-muted-foreground shadow-xs">
-						false
+					<span className="absolute top-[60%] -right-9 rounded-md border bg-background px-1 text-[9px] text-muted-foreground shadow-xs">
+						não
 					</span>
 				</>
 			) : optionHandles.length > 0 ? (
@@ -410,16 +453,31 @@ export function TriggerNode({ data, selected }: NodeProps) {
 		switch (triggerKind) {
 			case "keyword": {
 				const keywords = normalizeKeywords(d);
-				if (keywords.length === 0) return "Set keywords below";
-				if (keywords.length === 1) return `Keyword: "${keywords[0]}"`;
-				return `${keywords.length} keywords: ${keywords.slice(0, 3).join(", ")}`;
+				if (keywords.length === 0) return "Defina as palavras-chave abaixo";
+				if (keywords.length === 1) return `Palavra-chave: "${keywords[0]}"`;
+				return `${keywords.length} palavras-chave: ${keywords.slice(0, 3).join(", ")}`;
 			}
 			case "any_message":
-				return "Any incoming message";
+				return "Qualquer mensagem recebida";
 			case "webhook":
-				return d.webhookToken ? "Secured webhook" : "Webhook trigger";
+				return d.webhookToken ? "Webhook protegido" : "Gatilho por webhook";
 			case "schedule":
-				return d.cronExpression ?? "Set schedule below";
+				return d.cronExpression ?? "Defina o agendamento abaixo";
+			case "instagram_comment":
+			case "instagram_dm":
+			case "instagram_story": {
+				const onde =
+					triggerKind === "instagram_comment"
+						? "Comentário no Instagram"
+						: triggerKind === "instagram_story"
+							? "Resposta a story"
+							: "DM no Instagram";
+				if (d.matchType === "any") return `${onde}: qualquer texto`;
+				const keywords = normalizeKeywords(d);
+				return keywords.length
+					? `${onde}: ${keywords.slice(0, 3).join(", ")}`
+					: `${onde}: defina as palavras-chave`;
+			}
 		}
 	};
 	const triggerIcon = () => {
@@ -432,6 +490,10 @@ export function TriggerNode({ data, selected }: NodeProps) {
 				return Globe;
 			case "schedule":
 				return Clock;
+			case "instagram_comment":
+			case "instagram_dm":
+			case "instagram_story":
+				return Camera;
 		}
 	};
 	return (
@@ -556,7 +618,7 @@ function getWaitSummary(data: {
 	replyWarnings?: WaitForReplyWarning[];
 }) {
 	const warningCount = getReplyWarningCount(data);
-	return `${data.timeoutMinutes ?? 1440}m wait${warningCount ? ` · ${warningCount} warnings` : ""}`;
+	return `espera de ${data.timeoutMinutes ?? 1440} min${warningCount ? ` · ${warningCount} avisos` : ""}`;
 }
 
 // Interactive nodes
@@ -591,7 +653,7 @@ export function SendListNode({ data, selected }: NodeProps) {
 			category="interactive"
 		>
 			<span className="text-[10px] text-muted-foreground">
-				{d.sections?.length ?? 0} sections
+				{d.sections?.length ?? 0} seções
 			</span>
 			<span className="text-[10px] text-muted-foreground">
 				{getWaitSummary(d)}
@@ -610,7 +672,7 @@ export function SendQuickReplyNode({ data, selected }: NodeProps) {
 			category="interactive"
 		>
 			<span className="text-[10px] text-muted-foreground">
-				{d.buttons?.length ?? 0} buttons
+				{d.buttons?.length ?? 0} botões
 			</span>
 			<span className="text-[10px] text-muted-foreground">
 				{getWaitSummary(d)}
@@ -634,7 +696,7 @@ export function SendPollNode({ data, selected }: NodeProps) {
 				</span>
 			)}
 			<span className="text-[10px] text-muted-foreground">
-				{d.options?.length ?? 0} options · {getWaitSummary(d)}
+				{d.options?.length ?? 0} opções · {getWaitSummary(d)}
 			</span>
 		</BaseFlowNode>
 	);
@@ -665,7 +727,7 @@ export function DelayNode({ data, selected }: NodeProps) {
 		<BaseFlowNode data={d} selected={selected} icon={Clock} category="logic">
 			{d.delaySeconds != null && (
 				<span className="text-[10px] text-muted-foreground">
-					{d.delaySeconds}s delay
+					atraso de {d.delaySeconds}s
 				</span>
 			)}
 		</BaseFlowNode>
@@ -696,8 +758,8 @@ export function WaitForReplyNode({ data, selected }: NodeProps) {
 			category="logic"
 		>
 			<span className="text-[10px] text-muted-foreground">
-				{d.variableName ?? "reply"} · {d.timeoutMinutes ?? 1440}m
-				{warningCount ? ` · ${warningCount} warnings` : ""}
+				{d.variableName ?? "resposta"} · {d.timeoutMinutes ?? 1440} min
+				{warningCount ? ` · ${warningCount} avisos` : ""}
 			</span>
 		</BaseFlowNode>
 	);
@@ -707,7 +769,9 @@ export function RandomNode({ data, selected }: NodeProps) {
 	const d = data as unknown as LogicNodeData;
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={Shuffle} category="logic">
-			<span className="text-[10px] text-muted-foreground">Random split</span>
+			<span className="text-[10px] text-muted-foreground">
+				Divisão aleatória
+			</span>
 		</BaseFlowNode>
 	);
 }
@@ -748,7 +812,103 @@ export function EndNode({ data, selected }: NodeProps) {
 			icon={StopCircle}
 			category="action"
 		>
-			<span className="text-[10px] text-muted-foreground">End flow</span>
+			<span className="text-[10px] text-muted-foreground">Fim do fluxo</span>
+		</BaseFlowNode>
+	);
+}
+
+export function TagConditionNode({ data, selected }: NodeProps) {
+	const d = data as unknown as LogicNodeData;
+	return (
+		<BaseFlowNode data={d} selected={selected} icon={Tags} category="logic">
+			<span className="text-[10px] text-muted-foreground">
+				{d.tagName ? `Tem a tag "${d.tagName}"?` : "Defina a tag no painel"}
+			</span>
+		</BaseFlowNode>
+	);
+}
+
+export function AddTagNode({ data, selected }: NodeProps) {
+	const d = data as unknown as ActionNodeData;
+	return (
+		<BaseFlowNode data={d} selected={selected} icon={Tag} category="action">
+			<span className="text-[10px] text-muted-foreground">
+				{d.tagName ? `Tag: ${d.tagName}` : "Defina a tag no painel"}
+			</span>
+		</BaseFlowNode>
+	);
+}
+
+export function RemoveTagNode({ data, selected }: NodeProps) {
+	const d = data as unknown as ActionNodeData;
+	return (
+		<BaseFlowNode data={d} selected={selected} icon={TagX} category="action">
+			<span className="text-[10px] text-muted-foreground">
+				{d.tagName ? `Tag: ${d.tagName}` : "Defina a tag no painel"}
+			</span>
+		</BaseFlowNode>
+	);
+}
+
+export function SendEmailNode({ data, selected }: NodeProps) {
+	const d = data as unknown as ActionNodeData;
+	return (
+		<BaseFlowNode data={d} selected={selected} icon={Mail} category="action">
+			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+				{d.emailSubject
+					? `${d.emailTo ? `${d.emailTo} · ` : ""}${d.emailSubject}`
+					: "Defina o e-mail no painel"}
+			</span>
+		</BaseFlowNode>
+	);
+}
+
+// Instagram nodes
+export function IgSendDmNode({ data, selected }: NodeProps) {
+	const d = data as unknown as ActionNodeData;
+	return (
+		<BaseFlowNode data={d} selected={selected} icon={Camera} category="action">
+			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+				{d.igText ? `"${d.igText}"` : "Defina a DM no painel"}
+			</span>
+		</BaseFlowNode>
+	);
+}
+
+export function IgReplyCommentNode({ data, selected }: NodeProps) {
+	const d = data as unknown as ActionNodeData;
+	return (
+		<BaseFlowNode
+			data={d}
+			selected={selected}
+			icon={MessageCircleReply}
+			category="action"
+		>
+			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+				{d.igText ? `"${d.igText}"` : "Defina a resposta no painel"}
+			</span>
+		</BaseFlowNode>
+	);
+}
+
+export function IgSendMediaNode({ data, selected }: NodeProps) {
+	const d = data as unknown as ActionNodeData;
+	return (
+		<BaseFlowNode data={d} selected={selected} icon={Camera} category="action">
+			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+				{d.igMediaUrl ?? "Defina a mídia no painel"}
+			</span>
+		</BaseFlowNode>
+	);
+}
+
+export function IgFollowerConditionNode({ data, selected }: NodeProps) {
+	const d = data as unknown as LogicNodeData;
+	return (
+		<BaseFlowNode data={d} selected={selected} icon={Camera} category="logic">
+			<span className="text-[10px] text-muted-foreground">
+				Segue o perfil do Instagram?
+			</span>
 		</BaseFlowNode>
 	);
 }
@@ -770,12 +930,20 @@ export const nodeTypes = {
 	"send-quick-reply": SendQuickReplyNode,
 	"send-poll": SendPollNode,
 	condition: ConditionNode,
+	"tag-condition": TagConditionNode,
 	delay: DelayNode,
 	"set-variable": SetVariableNode,
 	"wait-for-reply": WaitForReplyNode,
 	random: RandomNode,
 	forward: ForwardNode,
+	"add-tag": AddTagNode,
+	"remove-tag": RemoveTagNode,
+	"send-email": SendEmailNode,
 	"webhook-call": WebhookCallNode,
+	"ig-send-dm": IgSendDmNode,
+	"ig-reply-comment": IgReplyCommentNode,
+	"ig-send-media": IgSendMediaNode,
+	"ig-follower-condition": IgFollowerConditionNode,
 	end: EndNode,
 };
 
@@ -798,103 +966,171 @@ export interface PaletteItem {
 
 export const paletteCategories: PaletteCategory[] = [
 	{
-		label: "Messages",
+		label: "Mensagens",
 		items: [
-			{ type: "send-text", label: "Text", icon: Send, category: "message" },
+			{ type: "send-text", label: "Texto", icon: Send, category: "message" },
 			{
 				type: "send-template",
-				label: "Template",
+				label: "Modelo (template)",
 				icon: MessageSquare,
 				category: "message",
 			},
 			{
 				type: "send-reaction",
-				label: "Reaction",
+				label: "Reação",
 				icon: ThumbsUp,
 				category: "message",
 			},
 		],
 	},
 	{
-		label: "Media",
+		label: "Mídia",
 		items: [
-			{ type: "send-image", label: "Image", icon: Image, category: "media" },
-			{ type: "send-video", label: "Video", icon: Video, category: "media" },
-			{ type: "send-audio", label: "Audio", icon: Music, category: "media" },
+			{ type: "send-image", label: "Imagem", icon: Image, category: "media" },
+			{ type: "send-video", label: "Vídeo", icon: Video, category: "media" },
+			{ type: "send-audio", label: "Áudio", icon: Music, category: "media" },
 			{
 				type: "send-document",
-				label: "Document",
+				label: "Documento",
 				icon: File,
 				category: "media",
 			},
 			{
 				type: "send-location",
-				label: "Location",
+				label: "Localização",
 				icon: MapPin,
 				category: "media",
 			},
 		],
 	},
 	{
-		label: "Interactive",
+		label: "Interativo",
 		items: [
 			{
 				type: "send-button",
-				label: "Buttons",
+				label: "Botões",
 				icon: Grid3X3,
 				category: "interactive",
 			},
-			{ type: "send-list", label: "List", icon: List, category: "interactive" },
+			{
+				type: "send-list",
+				label: "Lista",
+				icon: List,
+				category: "interactive",
+			},
 			{
 				type: "send-quick-reply",
-				label: "Quick Reply",
+				label: "Resposta rápida",
 				icon: Reply,
 				category: "interactive",
 			},
 			{
 				type: "send-poll",
-				label: "Poll",
+				label: "Enquete",
 				icon: List,
 				category: "interactive",
 			},
 		],
 	},
 	{
-		label: "Logic",
+		label: "Lógica",
 		items: [
 			{
 				type: "condition",
-				label: "Condition",
+				label: "Condição",
 				icon: GitBranch,
 				category: "logic",
 			},
-			{ type: "delay", label: "Delay", icon: Clock, category: "logic" },
+			{
+				type: "tag-condition",
+				label: "Condição por tag",
+				icon: Tags,
+				category: "logic",
+			},
+			{
+				type: "delay",
+				label: "Aguardar (delay)",
+				icon: Clock,
+				category: "logic",
+			},
 			{
 				type: "set-variable",
-				label: "Set Variable",
+				label: "Definir variável",
 				icon: Variable,
 				category: "logic",
 			},
 			{
 				type: "wait-for-reply",
-				label: "Wait for Reply",
+				label: "Aguardar resposta",
 				icon: MessageCircleReply,
 				category: "logic",
 			},
-			{ type: "random", label: "Random", icon: Shuffle, category: "logic" },
+			{ type: "random", label: "Aleatório", icon: Shuffle, category: "logic" },
 		],
 	},
 	{
-		label: "Actions",
+		label: "Instagram",
 		items: [
-			{ type: "forward", label: "Forward", icon: Forward, category: "action" },
+			{
+				type: "ig-send-dm",
+				label: "Enviar DM (Instagram)",
+				icon: Camera,
+				category: "action",
+			},
+			{
+				type: "ig-reply-comment",
+				label: "Responder comentário (Instagram)",
+				icon: MessageCircleReply,
+				category: "action",
+			},
+			{
+				type: "ig-send-media",
+				label: "Enviar mídia na DM (Instagram)",
+				icon: Camera,
+				category: "action",
+			},
+			{
+				type: "ig-follower-condition",
+				label: "Segue o perfil? (Instagram)",
+				icon: Camera,
+				category: "logic",
+			},
+		],
+	},
+	{
+		label: "Ações",
+		items: [
+			{
+				type: "add-tag",
+				label: "Adicionar tag",
+				icon: Tag,
+				category: "action",
+			},
+			{
+				type: "remove-tag",
+				label: "Remover tag",
+				icon: TagX,
+				category: "action",
+			},
+			{
+				type: "send-email",
+				label: "Enviar e-mail",
+				icon: Mail,
+				category: "action",
+			},
+			{
+				type: "forward",
+				label: "Encaminhar",
+				icon: Forward,
+				category: "action",
+			},
 			{
 				type: "webhook-call",
-				label: "Webhook Call",
+				label: "Chamar webhook",
 				icon: Webhook,
 				category: "action",
 			},
-			{ type: "end", label: "End", icon: StopCircle, category: "action" },
+			{ type: "end", label: "Fim", icon: StopCircle, category: "action" },
 		],
 	},
 ];
@@ -915,27 +1151,35 @@ function createPollOptionId() {
 }
 
 const defaultLabels: Record<NodeTypeName, string> = {
-	trigger: "Trigger",
-	"send-text": "Send Text",
-	"send-image": "Send Image",
-	"send-video": "Send Video",
-	"send-audio": "Send Audio",
-	"send-document": "Send Document",
-	"send-location": "Send Location",
-	"send-reaction": "Send Reaction",
-	"send-template": "Send Template",
-	"send-button": "Send Buttons",
-	"send-list": "Send List",
-	"send-quick-reply": "Quick Reply",
-	"send-poll": "Send Poll",
-	condition: "Condition",
-	delay: "Delay",
-	"set-variable": "Set Variable",
-	"wait-for-reply": "Wait for Reply",
-	random: "Random",
-	forward: "Forward",
-	"webhook-call": "Webhook Call",
-	end: "End",
+	trigger: "Gatilho",
+	"send-text": "Enviar texto",
+	"send-image": "Enviar imagem",
+	"send-video": "Enviar vídeo",
+	"send-audio": "Enviar áudio",
+	"send-document": "Enviar documento",
+	"send-location": "Enviar localização",
+	"send-reaction": "Enviar reação",
+	"send-template": "Enviar modelo (template)",
+	"send-button": "Enviar botões",
+	"send-list": "Enviar lista",
+	"send-quick-reply": "Resposta rápida",
+	"send-poll": "Enviar enquete",
+	condition: "Condição",
+	"tag-condition": "Condição por tag",
+	delay: "Aguardar (delay)",
+	"set-variable": "Definir variável",
+	"wait-for-reply": "Aguardar resposta",
+	random: "Aleatório",
+	forward: "Encaminhar",
+	"add-tag": "Adicionar tag",
+	"remove-tag": "Remover tag",
+	"send-email": "Enviar e-mail",
+	"ig-send-dm": "Enviar DM (Instagram)",
+	"ig-reply-comment": "Responder comentário (Instagram)",
+	"ig-send-media": "Enviar mídia na DM (Instagram)",
+	"ig-follower-condition": "Segue o perfil? (Instagram)",
+	"webhook-call": "Chamar webhook",
+	end: "Fim",
 };
 
 export function createTriggerNode(): Node {
@@ -947,7 +1191,7 @@ export function createTriggerNode(): Node {
 		data: {
 			id: "trigger",
 			nodeType: "trigger",
-			label: "Trigger",
+			label: "Gatilho",
 			category: "trigger",
 			triggerKind: "keyword",
 			keyword: "",
@@ -1058,6 +1302,42 @@ export function createNode(type: PaletteNodeTypeName, x = 300, y = 50): Node {
 					value: "",
 				},
 			};
+		case "tag-condition":
+			return { ...base, data: { ...base.data, tagName: "" } };
+		case "add-tag":
+		case "remove-tag":
+			return { ...base, data: { ...base.data, tagName: "" } };
+		case "send-email":
+			return {
+				...base,
+				data: { ...base.data, emailTo: "", emailSubject: "", emailBody: "" },
+			};
+		case "ig-send-dm":
+			return {
+				...base,
+				data: {
+					...base.data,
+					igText: "",
+					igButtonLabel: "",
+					igButtonUrl: "",
+					igQuickReplyLabel: "",
+					igDmMode: "auto" as const,
+				},
+			};
+		case "ig-reply-comment":
+			return { ...base, data: { ...base.data, igText: "" } };
+		case "ig-send-media":
+			return {
+				...base,
+				data: {
+					...base.data,
+					igText: "",
+					igMediaUrl: "",
+					igMediaType: "image" as const,
+				},
+			};
+		case "ig-follower-condition":
+			return base;
 		case "delay":
 			return { ...base, data: { ...base.data, delaySeconds: 5 } };
 		case "set-variable":
@@ -1123,7 +1403,7 @@ export function migrateLegacyNodes(nodes: Node[]): Node[] {
 	const triggerData: TriggerNodeData = {
 		id: "trigger",
 		nodeType: "trigger",
-		label: "Trigger",
+		label: "Gatilho",
 		category: "trigger",
 		triggerKind: kind,
 		keyword: typeof legacyData.keyword === "string" ? legacyData.keyword : "",

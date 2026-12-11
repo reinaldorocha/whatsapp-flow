@@ -113,52 +113,21 @@ bun run db:migrate
 
 ## Docker Deployment
 
-Use the root Compose setup to run the API server and web dashboard in production-style containers. Set `DATABASE_URL` in `.env.docker` to your production database, or start the bundled local Postgres profile for self-host testing.
+> **Guia completo em português (passo a passo para a VPS): [README-INSTALACAO.md](README-INSTALACAO.md)**
+
+The root Compose setup runs everything with one command: a dedicated
+PostgreSQL 17 container (own volume, separate from any database already on
+the host), a one-off migration service, the API server and the web dashboard.
 
 ```bash
-cp .env.docker.example .env.docker
+cp .env.example .env   # edit secrets and your domain
+docker compose up -d --build
 ```
 
-Edit `.env.docker` and replace the secret placeholders. Generate strong values with:
-
-```bash
-openssl rand -base64 32
-```
-
-For a local self-host smoke test, start the bundled Postgres service first:
-
-```bash
-docker compose --env-file .env.docker --profile local-db up -d postgres
-```
-
-Build the images, run migrations, and start the app stack:
-
-```bash
-bun run docker:build
-bun run docker:migrate
-bun run docker:up
-```
-
-Open:
-
-- Web dashboard: [http://localhost:3001](http://localhost:3001)
-- API server: [http://localhost:3000](http://localhost:3000)
-
-Useful Docker commands:
-
-```bash
-bun run docker:up:detached  # start in the background
-bun run docker:logs         # follow service logs
-bun run docker:down         # stop containers
-```
-
-`DATABASE_URL` is the only database setting required by the app. In Docker local testing, it can target the bundled Compose hostname `postgres`; in production, point it to your managed PostgreSQL endpoint.
-
-Local uploads use the `uploads_data` Docker volume when `STORAGE_DRIVER=local`. For durable production media, prefer S3/R2/MinIO storage and update the S3 values in `.env.docker`.
-
-Docker runs the API and web services as non-root users, uses healthchecks for readiness, and serves the dashboard through the TanStack Start SSR production server instead of `vite preview`.
-
-If `VITE_SERVER_URL` changes, rebuild the web image because Vite embeds that value during build.
+Ports are published on localhost only (`SERVER_PORT` 3000, `WEB_PORT` 3001,
+`POSTGRES_PORT` 5433 by default); put a reverse proxy with HTTPS in front
+(Caddy/Nginx examples in README-INSTALACAO.md). If `VITE_SERVER_URL` changes,
+rebuild the web image because Vite embeds that value during build.
 
 ## Environment
 
