@@ -1,0 +1,426 @@
+/**
+ * Cliente da Instagram Graph API (login do Instagram), adaptado de
+ * `src/lib/instagram/client.ts` do UaiFlow.
+ *
+ * Diferenças para o original: configuração e `fetch` são injetáveis (testes
+ * com mock, sem credencial real), nenhum token/segredo vai para log e as
+ * mensagens de erro são em pt-BR. Publicação de conteúdo (feed/reels/story/
+ * carrossel), menu persistente e ice breakers do UaiFlow ficaram de fora
+ * desta fase (ver docs/INSTAGRAM.md).
+ */
+
+export type FetchFn = (
+	input: string | URL,
+	init?: RequestInit,
+) => Promise<Response>;
+
+export type InstagramClientConfig = {
+	appId?: string;
+	appSecret?: string;
+	/** Ex.: "v25.0" (mesma versão que o UaiFlow usa). */
+	apiVersion?: string;
+	fetchFn?: FetchFn;
+};
+
+export const INSTAGRAM_OAUTH_SCOPES = [
+	"instagram_business_basic",
+	"instagram_business_manage_messages",
+	"instagram_business_manage_comments",
+	"instagram_business_content_publish",
+	"instagram_business_manage_insights",
+].join(",");
+
+export type InstagramToken = {
+	accessToken: string;
+	/** Segundos até expirar (longa duração ≈ 60 dias). */
+	expiresIn: number;
+	/** true quando a troca para longa duração falhou e ficou o token curto. */
+	shortLived: boolean;
+};
+
+export type InstagramProfile = {
+	userId: string;
+	username: string;
+	name: string | null;
+	profilePictureUrl: string | null;
+};
+
+export type InstagramUserProfile = {
+	id: string;
+	name: string | null;
+	username: string | null;
+	profilePictureUrl: string | null;
+	followerCount: number | null;
+	isFollower: boolean | null;
+	isBusinessFollowUser: boolean | null;
+};
+
+export type InstagramQuickReply = { title: string; payload: string };
+export type InstagramButton = {
+	type: "web_url" | "postback";
+	title: string;
+	url?: string | null;
+	payload?: string | null;
+};
+
+export type InstagramDmInput = {
+	igUserId: string;
+	accessToken: string;
+	text: string;
+	buttons?: InstagramButton[] | null;
+	quickReplies?: InstagramQuickReply[] | null;
+};
+
+export interface InstagramClient {
+	buildAuthorizeUrl(input: { redirectUri: string; state: string }): string;
+	exchangeCodeForLongToken(input: {
+		code: string;
+		redirectUri: string;
+	}): Promise<InstagramToken>;
+	refreshLongLivedToken(accessToken: string): Promise<InstagramToken>;
+	getProfile(accessToken: string): Promise<InstagramProfile>;
+	getUserProfile(
+		igsid: string,
+		accessToken: string,
+	): Promise<InstagramUserProfile>;
+	subscribeWebhooks(igUserId: string, accessToken: string): Promise<boolean>;
+	sendDirectMessage(
+		input: InstagramDmInput & { recipientId: string },
+	): Promise<{ messageId: string | null }>;
+	/** Resposta privada a um comentário (abre a DM; 1 por comentário). */
+	sendPrivateReply(
+		input: InstagramDmInput & { commentId: string },
+	): Promise<{ messageId: string | null }>;
+	sendDirectMediaMessage(input: {
+		igUserId: string;
+		recipientId: string;
+		accessToken: string;
+		mediaType: "image" | "audio" | "video";
+		url: string;
+	}): Promise<{ messageId: string | null }>;
+	/** Resposta pública no comentário. */
+	sendPublicCommentReply(input: {
+		commentId: string;
+		accessToken: string;
+		text: string;
+	}): Promise<{ id: string | null }>;
+}
+
+export function createInstagramClient(
+	config: InstagramClientConfig = {},
+): InstagramClient {
+	const apiVersion = config.apiVersion?.trim() || "v25.0";
+	const graphBase = `https://graph.instagram.com/${apiVersion}`;
+	const fetchFn: FetchFn =
+		config.fetchFn ?? ((input, init) => fetch(input, init));
+
+	function requireAppCredentials() {
+		if (!config.appId || !config.appSecret) {
+			throw new Error(
+				"Instagram não configurado: defina INSTAGRAM_APP_ID e INSTAGRAM_APP_SECRET no servidor",
+			);
+		}
+		return { appId: config.appId, appSecret: config.appSecret };
+	}
+
+	async function readGraph<T>(response: Response): Promise<T> {
+		const raw = await response.text();
+		let payload: Record<string, unknown> = {};
+		try {
+			payload = JSON.parse(raw) as Record<string, unknown>;
+		} catch {
+			// resposta não-JSON: usa o texto cru na mensagem
+		}
+		const errObj = payload.error as
+			| Record<string, unknown>
+			| string
+			| undefined;
+		const message =
+			(typeof errObj === "string" ? errObj : (errObj?.message as string)) ||
+			(payload.error_description as string) ||
+			(payload.error_message as string) ||
+			(payload.message as string) ||
+			raw ||
+			`${response.status} ${response.statusText}`;
+		if (!response.ok || payload.error || payload.error_message) {
+			throw new Error(`Instagram Graph ${apiVersion}: ${message}`);
+		}
+		return payload as T;
+	}
+
+	async function graphFetch<T>(
+		url: URL,
+		accessToken: string,
+		init: RequestInit = {},
+	): Promise<T> {
+		const response = await fetchFn(url, {
+			...init,
+			headers: {
+				Authorization: `Bearer ${accessToken}`,
+				"Content-Type": "application/json",
+				...init.headers,
+			},
+		});
+		return readGraph<T>(response);
+	}
+
+	function buildMessage(input: {
+		text: string;
+		buttons?: InstagramButton[] | null;
+		quickReplies?: InstagramQuickReply[] | null;
+	}): Record<string, unknown> {
+		const buttons = (input.buttons ?? []).filter(
+			(button) =>
+				button.title.trim() &&
+				(button.type === "web_url" ? button.url : button.payload),
+		);
+		if (buttons.length) {
+			return {
+				attachment: {
+					type: "template",
+					payload: {
+						template_type: "button",
+						text: input.text,
+						buttons: buttons.slice(0, 3).map((button) =>
+							button.type === "web_url"
+								? {
+										type: "web_url",
+										url: button.url,
+										title: button.title.slice(0, 20),
+									}
+								: {
+										type: "postback",
+										payload: button.payload || button.title,
+										title: button.title.slice(0, 20),
+									},
+						),
+					},
+				},
+			};
+		}
+		const message: Record<string, unknown> = { text: input.text };
+		const replies = (input.quickReplies ?? []).filter(
+			(reply) => reply.title.trim() && reply.payload.trim(),
+		);
+		if (replies.length) {
+			message.quick_replies = replies.slice(0, 13).map((reply) => ({
+				content_type: "text",
+				title: reply.title.slice(0, 20),
+				payload: reply.payload,
+			}));
+		}
+		return message;
+	}
+
+	async function sendMessage(input: {
+		igUserId: string;
+		accessToken: string;
+		recipient: Record<string, string>;
+		message: Record<string, unknown>;
+	}) {
+		const result = await graphFetch<{ message_id?: string }>(
+			new URL(`${graphBase}/${input.igUserId}/messages`),
+			input.accessToken,
+			{
+				method: "POST",
+				body: JSON.stringify({
+					recipient: input.recipient,
+					message: input.message,
+				}),
+			},
+		);
+		return { messageId: result.message_id ?? null };
+	}
+
+	return {
+		buildAuthorizeUrl({ redirectUri, state }) {
+			const { appId } = requireAppCredentials();
+			const url = new URL("https://www.instagram.com/oauth/authorize");
+			url.searchParams.set("client_id", appId);
+			url.searchParams.set("redirect_uri", redirectUri);
+			url.searchParams.set("response_type", "code");
+			url.searchParams.set("state", state);
+			url.searchParams.set("scope", INSTAGRAM_OAUTH_SCOPES);
+			return url.toString();
+		},
+
+		async exchangeCodeForLongToken({ code, redirectUri }) {
+			const { appId, appSecret } = requireAppCredentials();
+			const cleanCode = code.replace(/#.*$/, "").trim();
+			const shortResponse = await fetchFn(
+				"https://api.instagram.com/oauth/access_token",
+				{
+					method: "POST",
+					headers: { "Content-Type": "application/x-www-form-urlencoded" },
+					body: new URLSearchParams({
+						client_id: appId,
+						client_secret: appSecret,
+						grant_type: "authorization_code",
+						redirect_uri: redirectUri,
+						code: cleanCode,
+					}),
+				},
+			);
+			const short = await readGraph<{
+				access_token: string;
+				user_id?: string | number;
+			}>(shortResponse);
+			if (!short.access_token) {
+				throw new Error("Instagram OAuth: resposta sem access_token");
+			}
+
+			// Troca o token curto (1h) pelo de longa duração (~60 dias).
+			// Como no UaiFlow: GET documentado primeiro, POST como alternativa,
+			// e se os dois falharem mantém o curto para não travar a conexão.
+			const longUrl = new URL("https://graph.instagram.com/access_token");
+			longUrl.searchParams.set("grant_type", "ig_exchange_token");
+			longUrl.searchParams.set("client_secret", appSecret);
+			longUrl.searchParams.set("access_token", short.access_token);
+			for (const init of [
+				undefined,
+				{
+					method: "POST",
+					headers: { "Content-Type": "application/x-www-form-urlencoded" },
+					body: new URLSearchParams({
+						grant_type: "ig_exchange_token",
+						client_secret: appSecret,
+						access_token: short.access_token,
+					}),
+				} satisfies RequestInit,
+			]) {
+				try {
+					const response = await fetchFn(
+						init ? "https://graph.instagram.com/access_token" : longUrl,
+						init,
+					);
+					const long = await readGraph<{
+						access_token: string;
+						expires_in?: number;
+					}>(response);
+					if (long.access_token) {
+						return {
+							accessToken: long.access_token,
+							expiresIn: long.expires_in ?? 60 * 24 * 3600,
+							shortLived: false,
+						};
+					}
+				} catch {
+					// tenta a próxima forma; o fallback abaixo cobre a falha total
+				}
+			}
+			return {
+				accessToken: short.access_token,
+				expiresIn: 3600,
+				shortLived: true,
+			};
+		},
+
+		async refreshLongLivedToken(accessToken) {
+			const url = new URL(`${graphBase}/refresh_access_token`);
+			url.searchParams.set("grant_type", "ig_refresh_token");
+			url.searchParams.set("access_token", accessToken);
+			const result = await readGraph<{
+				access_token: string;
+				expires_in?: number;
+			}>(await fetchFn(url));
+			return {
+				accessToken: result.access_token,
+				expiresIn: result.expires_in ?? 60 * 24 * 3600,
+				shortLived: false,
+			};
+		},
+
+		async getProfile(accessToken) {
+			const url = new URL(`${graphBase}/me`);
+			url.searchParams.set(
+				"fields",
+				"user_id,username,name,profile_picture_url",
+			);
+			const profile = await graphFetch<{
+				user_id: string | number;
+				username: string;
+				name?: string;
+				profile_picture_url?: string;
+			}>(url, accessToken);
+			return {
+				userId: String(profile.user_id),
+				username: profile.username,
+				name: profile.name ?? null,
+				profilePictureUrl: profile.profile_picture_url ?? null,
+			};
+		},
+
+		async getUserProfile(igsid, accessToken) {
+			const url = new URL(`${graphBase}/${igsid}`);
+			url.searchParams.set(
+				"fields",
+				"name,username,profile_pic,follower_count,is_user_follow_business,is_business_follow_user",
+			);
+			const profile = await graphFetch<{
+				id: string;
+				name?: string;
+				username?: string;
+				profile_pic?: string;
+				follower_count?: number;
+				is_user_follow_business?: boolean;
+				is_business_follow_user?: boolean;
+			}>(url, accessToken);
+			return {
+				id: String(profile.id),
+				name: profile.name ?? null,
+				username: profile.username ?? null,
+				profilePictureUrl: profile.profile_pic ?? null,
+				followerCount: profile.follower_count ?? null,
+				isFollower: profile.is_user_follow_business ?? null,
+				isBusinessFollowUser: profile.is_business_follow_user ?? null,
+			};
+		},
+
+		async subscribeWebhooks(igUserId, accessToken) {
+			const url = new URL(`${graphBase}/${igUserId}/subscribed_apps`);
+			url.searchParams.set("subscribed_fields", "comments,messages");
+			const result = await graphFetch<{ success?: boolean }>(url, accessToken, {
+				method: "POST",
+			});
+			return result.success === true;
+		},
+
+		sendDirectMessage(input) {
+			return sendMessage({
+				igUserId: input.igUserId,
+				accessToken: input.accessToken,
+				recipient: { id: input.recipientId },
+				message: buildMessage(input),
+			});
+		},
+
+		sendPrivateReply(input) {
+			return sendMessage({
+				igUserId: input.igUserId,
+				accessToken: input.accessToken,
+				recipient: { comment_id: input.commentId },
+				message: buildMessage(input),
+			});
+		},
+
+		sendDirectMediaMessage(input) {
+			return sendMessage({
+				igUserId: input.igUserId,
+				accessToken: input.accessToken,
+				recipient: { id: input.recipientId },
+				message: {
+					attachment: { type: input.mediaType, payload: { url: input.url } },
+				},
+			});
+		},
+
+		async sendPublicCommentReply(input) {
+			const result = await graphFetch<{ id?: string }>(
+				new URL(`${graphBase}/${input.commentId}/replies`),
+				input.accessToken,
+				{ method: "POST", body: JSON.stringify({ message: input.text }) },
+			);
+			return { id: result.id ?? null };
+		},
+	};
+}

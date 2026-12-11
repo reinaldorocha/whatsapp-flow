@@ -20,7 +20,9 @@ import {
 	or,
 } from "drizzle-orm";
 import { z } from "zod";
+import { importContactsCsv, parseContactsCsv } from "../contacts/csv-import";
 import { startDeviceResourceSync } from "../engine/device-resource-sync";
+import { createTagStore } from "../engine/flow-node-actions";
 import { protectedProcedure, router } from "../index";
 
 function normalizeNumber(value: string) {
@@ -38,7 +40,10 @@ async function requireDeviceOwnership(
 		.where(and(eq(device.id, deviceId), eq(device.userId, userId)))
 		.limit(1);
 	if (!rows[0]) {
-		throw new TRPCError({ code: "NOT_FOUND", message: "Device not found" });
+		throw new TRPCError({
+			code: "NOT_FOUND",
+			message: "Dispositivo não encontrado",
+		});
 	}
 }
 
@@ -63,7 +68,7 @@ async function requireOwnedTagIds(
 		.from(tag)
 		.where(and(eq(tag.userId, userId), inArray(tag.id, tagIds)));
 	if (rows.length !== tagIds.length) {
-		throw new TRPCError({ code: "NOT_FOUND", message: "Tag not found" });
+		throw new TRPCError({ code: "NOT_FOUND", message: "Tag não encontrada" });
 	}
 }
 
@@ -96,6 +101,7 @@ export const contactRouter = router({
 					deviceId: contact.deviceId,
 					jid: contact.jid,
 					phoneNumber: contact.phoneNumber,
+					email: contact.email,
 					lid: contact.lid,
 					name: contact.name,
 					pushName: contact.pushName,
@@ -178,7 +184,10 @@ export const contactRouter = router({
 				.where(and(eq(tag.id, input.id), eq(tag.userId, ctx.session.user.id)))
 				.returning({ id: tag.id, name: tag.name });
 			if (!updated) {
-				throw new TRPCError({ code: "NOT_FOUND", message: "Tag not found" });
+				throw new TRPCError({
+					code: "NOT_FOUND",
+					message: "Tag não encontrada",
+				});
 			}
 			return updated;
 		}),
@@ -192,7 +201,10 @@ export const contactRouter = router({
 				.where(and(eq(tag.id, input.id), eq(tag.userId, ctx.session.user.id)))
 				.limit(1);
 			if (!ownedTag) {
-				throw new TRPCError({ code: "NOT_FOUND", message: "Tag not found" });
+				throw new TRPCError({
+					code: "NOT_FOUND",
+					message: "Tag não encontrada",
+				});
 			}
 
 			const flows = await ctx.db
@@ -205,7 +217,7 @@ export const contactRouter = router({
 			) {
 				throw new TRPCError({
 					code: "PRECONDITION_FAILED",
-					message: "Tag is used by a flow trigger",
+					message: "A tag está em uso no gatilho de um fluxo",
 				});
 			}
 
@@ -236,7 +248,7 @@ export const contactRouter = router({
 			if (!ownedContact) {
 				throw new TRPCError({
 					code: "NOT_FOUND",
-					message: "Contact not found",
+					message: "Contato não encontrado",
 				});
 			}
 			await requireOwnedTagIds(ctx.db, tagIds, ctx.session.user.id);
@@ -312,7 +324,7 @@ export const contactRouter = router({
 			if (!rows[0])
 				throw new TRPCError({
 					code: "NOT_FOUND",
-					message: "Contact not found",
+					message: "Contato não encontrado",
 				});
 
 			const updates: Partial<typeof contact.$inferInsert> = {
@@ -346,7 +358,8 @@ export const contactRouter = router({
 			if (!connection?.socket) {
 				throw new TRPCError({
 					code: "BAD_REQUEST",
-					message: "Baileys device must be connected to resolve LID contacts",
+					message:
+						"O dispositivo Baileys precisa estar conectado para resolver contatos LID",
 				});
 			}
 
@@ -489,7 +502,7 @@ export const contactRouter = router({
 			if (!owned) {
 				throw new TRPCError({
 					code: "NOT_FOUND",
-					message: "Contact not found",
+					message: "Contato não encontrado",
 				});
 			}
 			if (
@@ -498,7 +511,7 @@ export const contactRouter = router({
 			) {
 				throw new TRPCError({
 					code: "PRECONDITION_FAILED",
-					message: "A connected Baileys device is required",
+					message: "É preciso um dispositivo Baileys conectado",
 				});
 			}
 			return startDeviceResourceSync({
@@ -525,9 +538,112 @@ export const contactRouter = router({
 			if (!rows[0])
 				throw new TRPCError({
 					code: "NOT_FOUND",
-					message: "Contact not found",
+					message: "Contato não encontrado",
 				});
 			await ctx.db.delete(contact).where(eq(contact.id, input.id));
 			return { success: true };
+		}),
+
+	/** Prévia da importação CSV: contagem e linhas com problema, sem gravar. */
+	importCsvPreview: protectedProcedure
+		.input(z.object({ csv: z.string().min(1).max(2_000_000) }))
+		.mutation(async ({ input }) => {
+			const parsed = parseContactsCsv(input.csv);
+			return {
+				totalLinhas: parsed.totalLinhas,
+				validos: parsed.rows.length,
+				duplicadasNoArquivo: parsed.duplicadasNoArquivo,
+				ignoradas: parsed.ignoradas.slice(0, 50),
+				exemplos: parsed.rows.slice(0, 5),
+			};
+		}),
+
+	/**
+	 * Importa contatos de um CSV (nome;telefone;email;tags) para um
+	 * dispositivo, deduplicando por telefone e aplicando as tags.
+	 */
+	importCsv: protectedProcedure
+		.input(
+			z.object({
+				deviceId: z.string().min(1),
+				csv: z.string().min(1).max(2_000_000),
+			}),
+		)
+		.mutation(async ({ ctx, input }) => {
+			await requireDeviceOwnership(ctx.db, input.deviceId, ctx.session.user.id);
+			const tagStore = createTagStore(ctx.db);
+			return importContactsCsv({
+				csv: input.csv,
+				deviceId: input.deviceId,
+				ownerUserId: ctx.session.user.id,
+				store: {
+					async upsertContact({ deviceId, telefone, nome, email }) {
+						const jid = toPhoneJid(telefone);
+						const identityKey = derivePrivateIdentityKey({
+							jid,
+							number: telefone,
+						});
+						const [existing] = await ctx.db
+							.select({ id: contact.id })
+							.from(contact)
+							.where(
+								and(
+									eq(contact.deviceId, deviceId),
+									or(
+										eq(contact.identityKey, identityKey),
+										eq(contact.phoneNumber, telefone),
+										eq(contact.jid, jid),
+									),
+								),
+							)
+							.limit(1);
+						if (existing) {
+							await ctx.db
+								.update(contact)
+								.set({
+									phoneNumber: telefone,
+									...(nome ? { name: nome } : {}),
+									...(email ? { email } : {}),
+									updatedAt: new Date(),
+								})
+								.where(eq(contact.id, existing.id));
+							return { id: existing.id, jaExistia: true };
+						}
+						const [saved] = await ctx.db
+							.insert(contact)
+							.values({
+								id: crypto.randomUUID(),
+								deviceId,
+								jid,
+								identityKey,
+								phoneNumber: telefone,
+								name: nome,
+								email,
+								source: "importacao",
+							})
+							.onConflictDoNothing()
+							.returning({ id: contact.id });
+						if (saved) return { id: saved.id, jaExistia: false };
+						const [raced] = await ctx.db
+							.select({ id: contact.id })
+							.from(contact)
+							.where(
+								and(
+									eq(contact.deviceId, deviceId),
+									eq(contact.identityKey, identityKey),
+								),
+							)
+							.limit(1);
+						if (!raced) throw new Error("Não foi possível salvar o contato");
+						return { id: raced.id, jaExistia: true };
+					},
+					async applyTags({ ownerUserId, contactId, tags }) {
+						for (const name of tags) {
+							const found = await tagStore.findOrCreateTag(ownerUserId, name);
+							await tagStore.addContactTag(contactId, found.id);
+						}
+					},
+				},
+			});
 		}),
 });

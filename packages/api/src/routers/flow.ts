@@ -138,6 +138,24 @@ function getTriggerPayload(nodes: FlowNode[]) {
 					contactNumber: String(data.contactNumber ?? ""),
 				},
 			};
+		case "instagram_comment":
+		case "instagram_dm":
+		case "instagram_story":
+			return {
+				triggerType: "instagram" as const,
+				triggerConfig: {
+					triggerKind: kind,
+					keywords: parseTriggerKeywords(data),
+					matchType:
+						data.matchType === "exact" || data.matchType === "any"
+							? data.matchType
+							: "contains",
+					postId:
+						typeof data.postId === "string" && data.postId.trim()
+							? data.postId.trim()
+							: null,
+				},
+			};
 		default:
 			return null;
 	}
@@ -191,7 +209,7 @@ function validateReplyWarnings(
 	const warnings = getReplyWarnings(data);
 	for (const warning of warnings) {
 		if (!warning || typeof warning !== "object") {
-			return "Wait for Reply warnings must be valid objects";
+			return "Os avisos do bloco Aguardar resposta devem ser objetos válidos";
 		}
 		const warningData = warning as Record<string, unknown>;
 		const afterMinutes = Number(warningData.afterMinutes);
@@ -200,10 +218,10 @@ function validateReplyWarnings(
 			afterMinutes < 1 ||
 			afterMinutes >= timeoutMinutes
 		) {
-			return "Wait for Reply warning time must be before the timeout";
+			return "O tempo do aviso do bloco Aguardar resposta deve ser anterior ao tempo limite";
 		}
 		if (!nonEmpty(warningData.message)) {
-			return "Wait for Reply warning message cannot be empty";
+			return "A mensagem do aviso do bloco Aguardar resposta não pode ficar vazia";
 		}
 	}
 	return null;
@@ -310,29 +328,31 @@ function validateWebhookHeaderName(name: string) {
 }
 
 function validateWebhookCallConfig(data: Record<string, unknown>) {
-	if (!nonEmpty(data.webhookUrl)) return "Webhook Call node needs a URL";
+	if (!nonEmpty(data.webhookUrl))
+		return "O bloco Chamar webhook precisa de uma URL";
 	const method = String(data.webhookMethod ?? "POST").toUpperCase();
 	if (!["GET", "POST", "PUT"].includes(method)) {
-		return "Webhook Call method must be GET, POST, or PUT";
+		return "O método do bloco Chamar webhook deve ser GET, POST ou PUT";
 	}
 
 	const headers = normalizeWebhookHeaders(data.webhookHeaders);
-	if (headers.length > 20) return "Webhook Call supports up to 20 headers";
+	if (headers.length > 20)
+		return "O bloco Chamar webhook aceita no máximo 20 cabeçalhos";
 	const seenHeaders = new Set<string>();
 	for (const header of headers) {
 		const key = header.key.trim();
 		const lowerKey = key.toLowerCase();
 		if (!validateWebhookHeaderName(key)) {
-			return "Webhook Call header names must be valid HTTP header names";
+			return "Os nomes dos cabeçalhos do bloco Chamar webhook devem ser nomes HTTP válidos";
 		}
 		if (BLOCKED_WEBHOOK_HEADERS.has(lowerKey)) {
-			return `Webhook Call header ${key} must be configured through built-in settings`;
+			return `O cabeçalho ${key} do bloco Chamar webhook deve ser configurado nas opções próprias do bloco`;
 		}
 		if (seenHeaders.has(lowerKey)) {
-			return `Webhook Call header ${key} is duplicated`;
+			return `O cabeçalho ${key} do bloco Chamar webhook está duplicado`;
 		}
 		if (header.value.length > 4096 || /[\r\n]/.test(header.value)) {
-			return `Webhook Call header ${key} has an invalid value`;
+			return `O cabeçalho ${key} do bloco Chamar webhook tem um valor inválido`;
 		}
 		seenHeaders.add(lowerKey);
 	}
@@ -345,28 +365,30 @@ function validateWebhookCallConfig(data: Record<string, unknown>) {
 			.toLowerCase()
 			.startsWith("http://")
 	) {
-		return "Authenticated Webhook Call URLs must use HTTPS";
+		return "URLs autenticadas do bloco Chamar webhook devem usar HTTPS";
 	}
 	if (auth.type === "bearer" && !auth.hasSecret) {
-		return "Webhook Call bearer token is required";
+		return "O token Bearer do bloco Chamar webhook é obrigatório";
 	}
 	if (auth.type === "basic") {
 		if (!auth.username?.trim())
-			return "Webhook Call basic auth username is required";
-		if (!auth.hasSecret) return "Webhook Call basic auth password is required";
+			return "O usuário da autenticação básica do bloco Chamar webhook é obrigatório";
+		if (!auth.hasSecret)
+			return "A senha da autenticação básica do bloco Chamar webhook é obrigatória";
 	}
 	if (auth.type === "api_key") {
 		const apiKeyName = auth.apiKeyName?.trim() ?? "";
 		if (!validateWebhookHeaderName(apiKeyName)) {
-			return "Webhook Call API key header name is invalid";
+			return "O nome do cabeçalho da chave de API do bloco Chamar webhook é inválido";
 		}
 		if (BLOCKED_WEBHOOK_HEADERS.has(apiKeyName.toLowerCase())) {
-			return "Webhook Call API key header name is reserved";
+			return "O nome do cabeçalho da chave de API do bloco Chamar webhook é reservado";
 		}
 		if (seenHeaders.has(apiKeyName.toLowerCase())) {
-			return "Webhook Call API key header duplicates a custom header";
+			return "O cabeçalho da chave de API do bloco Chamar webhook duplica um cabeçalho personalizado";
 		}
-		if (!auth.hasSecret) return "Webhook Call API key value is required";
+		if (!auth.hasSecret)
+			return "O valor da chave de API do bloco Chamar webhook é obrigatório";
 	}
 
 	return null;
@@ -685,7 +707,8 @@ function validatePollConfiguration(node: FlowNode): FlowGraphDiagnostic[] {
 	if (!question || question.length > 255) {
 		diagnostics.push({
 			issueCode: "poll_invalid_question",
-			message: "send-poll node needs a non-empty question up to 255 characters",
+			message:
+				"O bloco Enquete precisa de uma pergunta não vazia de até 255 caracteres",
 			nodeId: node.id,
 		});
 	}
@@ -694,7 +717,7 @@ function validatePollConfiguration(node: FlowNode): FlowGraphDiagnostic[] {
 	if (options.length < 2 || options.length > 12) {
 		diagnostics.push({
 			issueCode: "poll_invalid_option_count",
-			message: "send-poll node needs between 2 and 12 options",
+			message: "O bloco Enquete precisa de 2 a 12 opções",
 			nodeId: node.id,
 		});
 	}
@@ -709,7 +732,7 @@ function validatePollConfiguration(node: FlowNode): FlowGraphDiagnostic[] {
 			diagnostics.push({
 				issueCode: "poll_invalid_option",
 				message:
-					"send-poll options need trimmed IDs and non-empty labels up to 100 characters",
+					"As opções do bloco Enquete precisam de IDs sem espaços e rótulos não vazios de até 100 caracteres",
 				nodeId: node.id,
 			});
 		}
@@ -717,7 +740,7 @@ function validatePollConfiguration(node: FlowNode): FlowGraphDiagnostic[] {
 			if (ids.has(id)) {
 				diagnostics.push({
 					issueCode: "poll_duplicate_option_id",
-					message: "send-poll option IDs must be unique",
+					message: "Os IDs das opções do bloco Enquete devem ser únicos",
 					nodeId: node.id,
 				});
 			} else {
@@ -728,7 +751,7 @@ function validatePollConfiguration(node: FlowNode): FlowGraphDiagnostic[] {
 			if (labels.has(label)) {
 				diagnostics.push({
 					issueCode: "poll_duplicate_option_label",
-					message: "send-poll option labels must be unique",
+					message: "Os rótulos das opções do bloco Enquete devem ser únicos",
 					nodeId: node.id,
 				});
 			} else {
@@ -745,7 +768,8 @@ function validatePollConfiguration(node: FlowNode): FlowGraphDiagnostic[] {
 	) {
 		diagnostics.push({
 			issueCode: "poll_invalid_timeout",
-			message: "send-poll timeout must be between 1 and 10080 minutes",
+			message:
+				"O tempo limite do bloco Enquete deve ficar entre 1 e 10080 minutos",
 			nodeId: node.id,
 		});
 	} else if (
@@ -754,7 +778,8 @@ function validatePollConfiguration(node: FlowNode): FlowGraphDiagnostic[] {
 	) {
 		diagnostics.push({
 			issueCode: "poll_invalid_warning",
-			message: "send-poll warnings must be valid and before the timeout",
+			message:
+				"Os avisos do bloco Enquete devem ser válidos e anteriores ao tempo limite",
 			nodeId: node.id,
 		});
 	}
@@ -776,7 +801,7 @@ export function validateFlowGraphDiagnostics(
 		if (expectedHandles.length === 0) {
 			diagnostics.push({
 				issueCode: "interactive_missing_options",
-				message: `${node.type} node needs at least one option`,
+				message: `O bloco ${node.type} precisa de pelo menos uma opção`,
 				nodeId: node.id,
 			});
 			continue;
@@ -789,7 +814,7 @@ export function validateFlowGraphDiagnostics(
 			if (!edge.sourceHandle) {
 				diagnostics.push({
 					issueCode: "interactive_missing_handle",
-					message: `${node.type} node branches must use option handles`,
+					message: `As saídas do bloco ${node.type} devem usar as saídas das opções`,
 					nodeId: node.id,
 					...(edge.id ? { edgeId: edge.id } : {}),
 					expectedHandles,
@@ -799,7 +824,7 @@ export function validateFlowGraphDiagnostics(
 			if (!expectedHandles.includes(edge.sourceHandle)) {
 				diagnostics.push({
 					issueCode: "interactive_stale_handle",
-					message: `${node.type} node has a stale option branch`,
+					message: `O bloco ${node.type} tem uma saída de opção desatualizada`,
 					nodeId: node.id,
 					...(edge.id ? { edgeId: edge.id } : {}),
 					expectedHandles,
@@ -809,7 +834,7 @@ export function validateFlowGraphDiagnostics(
 			if (branches.has(edge.sourceHandle)) {
 				diagnostics.push({
 					issueCode: "interactive_duplicate_branch",
-					message: `${node.type} node has duplicate option branches`,
+					message: `O bloco ${node.type} tem saídas de opção duplicadas`,
 					nodeId: node.id,
 					...(edge.id ? { edgeId: edge.id } : {}),
 					expectedHandles,
@@ -823,7 +848,7 @@ export function validateFlowGraphDiagnostics(
 			if (!branches.has(handle)) {
 				diagnostics.push({
 					issueCode: "interactive_missing_branch",
-					message: `${node.type} node needs a connected branch for ${handle}`,
+					message: `O bloco ${node.type} precisa de uma saída conectada para ${handle}`,
 					nodeId: node.id,
 					expectedHandles,
 					missingHandles: [handle],
@@ -837,16 +862,17 @@ export function validateFlowGraphDiagnostics(
 export function validateFlowGraph(nodes: FlowNode[], edges: FlowEdge[]) {
 	const diagnostic = validateFlowGraphDiagnostics(nodes, edges)[0];
 	if (diagnostic) return diagnostic.message;
-	if (nodes.length === 0) return "Flow has no nodes";
+	if (nodes.length === 0) return "O fluxo não tem blocos";
 
 	const triggers = nodes.filter((node) => node.type === "trigger");
-	if (triggers.length === 0) return "Flow needs exactly one trigger node";
-	if (triggers.length > 1) return "Flow can only have one trigger node";
+	if (triggers.length === 0)
+		return "O fluxo precisa de exatamente um bloco de gatilho";
+	if (triggers.length > 1) return "O fluxo só pode ter um bloco de gatilho";
 
 	const trigger = triggers[0];
-	if (!trigger) return "Flow needs exactly one trigger node";
+	if (!trigger) return "O fluxo precisa de exatamente um bloco de gatilho";
 	if (!edges.some((edge) => edge.source === trigger.id)) {
-		return "Trigger node must connect to another node";
+		return "O bloco de gatilho precisa se conectar a outro bloco";
 	}
 
 	const triggerData = trigger.data ?? {};
@@ -855,11 +881,20 @@ export function validateFlowGraph(nodes: FlowNode[], edges: FlowEdge[]) {
 		triggerKind === "keyword" &&
 		parseTriggerKeywords(triggerData).length === 0
 	) {
-		return "Keyword trigger needs at least one keyword";
+		return "O gatilho por palavra-chave precisa de pelo menos uma palavra-chave";
+	}
+	if (
+		(triggerKind === "instagram_comment" ||
+			triggerKind === "instagram_dm" ||
+			triggerKind === "instagram_story") &&
+		triggerData.matchType !== "any" &&
+		parseTriggerKeywords(triggerData).length === 0
+	) {
+		return "O gatilho do Instagram precisa de pelo menos uma palavra-chave (ou correspondência: qualquer texto)";
 	}
 	if (triggerKind === "schedule") {
 		if (!nonEmpty(triggerData.cronExpression)) {
-			return "Schedule trigger needs a cron expression";
+			return "O gatilho agendado precisa de uma expressão cron";
 		}
 		const cronValidation = validateCronExpression(
 			String(triggerData.cronExpression),
@@ -868,7 +903,7 @@ export function validateFlowGraph(nodes: FlowNode[], edges: FlowEdge[]) {
 			return cronValidation.message;
 		}
 		if (!normalizeNumber(triggerData.contactNumber)) {
-			return "Schedule trigger needs a recipient number";
+			return "O gatilho agendado precisa de um número de destinatário";
 		}
 	}
 
@@ -876,14 +911,15 @@ export function validateFlowGraph(nodes: FlowNode[], edges: FlowEdge[]) {
 		const data = node.data ?? {};
 		switch (node.type) {
 			case "send-text":
-				if (!nonEmpty(data.text)) return "Send Text node needs message text";
+				if (!nonEmpty(data.text))
+					return "O bloco Enviar texto precisa do texto da mensagem";
 				break;
 			case "send-image":
 			case "send-video":
 			case "send-audio":
 			case "send-document":
 				if (!nonEmpty(data.mediaUrl)) {
-					return `${node.type} node needs media URL`;
+					return `O bloco ${node.type} precisa da URL da mídia`;
 				}
 				break;
 			case "send-location":
@@ -891,31 +927,31 @@ export function validateFlowGraph(nodes: FlowNode[], edges: FlowEdge[]) {
 					!isValidLatitude(data.latitude) ||
 					!isValidLongitude(data.longitude)
 				) {
-					return "Send Location node needs valid latitude and longitude";
+					return "O bloco Enviar localização precisa de latitude e longitude válidas";
 				}
 				break;
 			case "condition":
 				if (!nonEmpty(data.field) || !nonEmpty(data.value)) {
-					return "Condition node needs field and value";
+					return "O bloco Condição precisa de campo e valor";
 				}
 				if (
 					!edges.some(
 						(edge) => edge.source === node.id && edge.sourceHandle === "true",
 					)
 				) {
-					return "Condition node needs a true branch";
+					return "O bloco Condição precisa de uma saída verdadeira (true)";
 				}
 				if (
 					!edges.some(
 						(edge) => edge.source === node.id && edge.sourceHandle === "false",
 					)
 				) {
-					return "Condition node needs a false branch";
+					return "O bloco Condição precisa de uma saída falsa (false)";
 				}
 				break;
 			case "wait-for-reply": {
 				if (!nonEmpty(data.variableName)) {
-					return "Wait for Reply node needs a variable name";
+					return "O bloco Aguardar resposta precisa de um nome de variável";
 				}
 				const timeoutMinutes = Number(data.timeoutMinutes ?? 1440);
 				if (
@@ -923,7 +959,7 @@ export function validateFlowGraph(nodes: FlowNode[], edges: FlowEdge[]) {
 					timeoutMinutes < 1 ||
 					timeoutMinutes > 10_080
 				) {
-					return "Wait for Reply timeout must be between 1 and 10080 minutes";
+					return "O tempo limite do bloco Aguardar resposta deve ficar entre 1 e 10080 minutos";
 				}
 				const warningError = validateReplyWarnings(data, timeoutMinutes);
 				if (warningError) return warningError;
@@ -936,7 +972,78 @@ export function validateFlowGraph(nodes: FlowNode[], edges: FlowEdge[]) {
 			}
 			case "forward":
 				if (!nonEmpty(data.targetNumber)) {
-					return "Forward node needs a target number";
+					return "O bloco Encaminhar precisa de um número de destino";
+				}
+				break;
+			case "add-tag":
+			case "remove-tag":
+				if (!nonEmpty(data.tagName)) {
+					return node.type === "add-tag"
+						? "O bloco Adicionar tag precisa do nome da tag"
+						: "O bloco Remover tag precisa do nome da tag";
+				}
+				if (String(data.tagName).trim().length > 64) {
+					return "O nome da tag deve ter no máximo 64 caracteres";
+				}
+				break;
+			case "tag-condition":
+				if (!nonEmpty(data.tagName)) {
+					return "O bloco Condição por tag precisa do nome da tag";
+				}
+				if (String(data.tagName).trim().length > 64) {
+					return "O nome da tag deve ter no máximo 64 caracteres";
+				}
+				if (
+					!edges.some(
+						(edge) => edge.source === node.id && edge.sourceHandle === "true",
+					)
+				) {
+					return "O bloco Condição por tag precisa de uma saída verdadeira (true)";
+				}
+				if (
+					!edges.some(
+						(edge) => edge.source === node.id && edge.sourceHandle === "false",
+					)
+				) {
+					return "O bloco Condição por tag precisa de uma saída falsa (false)";
+				}
+				break;
+			case "ig-send-dm":
+				if (!nonEmpty(data.igText))
+					return "O bloco Enviar DM (Instagram) precisa do texto da mensagem";
+				if (nonEmpty(data.igButtonUrl) && !nonEmpty(data.igButtonLabel))
+					return "O botão de link da DM precisa de um rótulo";
+				break;
+			case "ig-reply-comment":
+				if (!nonEmpty(data.igText))
+					return "O bloco Responder comentário (Instagram) precisa do texto";
+				break;
+			case "ig-send-media":
+				if (!nonEmpty(data.igMediaUrl))
+					return "O bloco Enviar mídia (Instagram) precisa da URL da mídia";
+				break;
+			case "ig-follower-condition":
+				if (
+					!edges.some(
+						(edge) => edge.source === node.id && edge.sourceHandle === "true",
+					)
+				) {
+					return "O bloco Segue o perfil? precisa de uma saída verdadeira (true)";
+				}
+				if (
+					!edges.some(
+						(edge) => edge.source === node.id && edge.sourceHandle === "false",
+					)
+				) {
+					return "O bloco Segue o perfil? precisa de uma saída falsa (false)";
+				}
+				break;
+			case "send-email":
+				if (!nonEmpty(data.emailSubject)) {
+					return "O bloco Enviar e-mail precisa de um assunto";
+				}
+				if (!nonEmpty(data.emailBody)) {
+					return "O bloco Enviar e-mail precisa de um corpo";
 				}
 				break;
 		}
@@ -1074,7 +1181,7 @@ export const flowRouter = router({
 				tenantId: z.string().min(1),
 				description: z.string().optional(),
 				triggerType: z
-					.enum(["keyword", "any_message", "webhook", "schedule"])
+					.enum(["keyword", "any_message", "webhook", "schedule", "instagram"])
 					.optional(),
 				triggerConfig: jsonSchema.optional(),
 			}),
@@ -1098,7 +1205,8 @@ export const flowRouter = router({
 						| "keyword"
 						| "any_message"
 						| "webhook"
-						| "schedule",
+						| "schedule"
+						| "instagram",
 					triggerConfig:
 						sanitizeTriggerConfigForStorage(
 							input.triggerType,
@@ -1160,7 +1268,7 @@ export const flowRouter = router({
 				nodes: jsonSchema.optional(),
 				edges: jsonSchema.optional(),
 				triggerType: z
-					.enum(["keyword", "any_message", "webhook", "schedule"])
+					.enum(["keyword", "any_message", "webhook", "schedule", "instagram"])
 					.optional(),
 				triggerConfig: jsonSchema.optional(),
 				deviceId: z.string().min(1).nullable().optional(),
@@ -1280,7 +1388,8 @@ export const flowRouter = router({
 				if (!found.deviceId) {
 					throw new TRPCError({
 						code: "BAD_REQUEST",
-						message: "Deploy flow to a device before activating",
+						message:
+							"Publique o fluxo em um dispositivo ou conta do Instagram antes de ativar",
 					});
 				}
 
@@ -1309,7 +1418,8 @@ export const flowRouter = router({
 				if (deviceStatus !== "connected") {
 					throw new TRPCError({
 						code: "BAD_REQUEST",
-						message: "Device must be connected before activation",
+						message:
+							"O dispositivo ou a conta do Instagram precisa estar conectado antes de ativar",
 					});
 				}
 			}
@@ -1370,7 +1480,8 @@ export const flowRouter = router({
 			if (deviceStatus !== "connected") {
 				throw new TRPCError({
 					code: "BAD_REQUEST",
-					message: "Device must be connected before deploy",
+					message:
+						"O dispositivo ou a conta do Instagram precisa estar conectado antes de publicar",
 				});
 			}
 

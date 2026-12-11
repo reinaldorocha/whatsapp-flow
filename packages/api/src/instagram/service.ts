@@ -1,0 +1,781 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { decryptSecret, encryptSecret } from "@whatsapp-flow/auth/crypto";
+import type { createDb } from "@whatsapp-flow/db";
+import { contact, contactTag } from "@whatsapp-flow/db/schema/contact";
+import { device, flow } from "@whatsapp-flow/db/schema/device";
+import {
+	instagramAccount,
+	instagramContact,
+	instagramEvent,
+} from "@whatsapp-flow/db/schema/instagram";
+import { env } from "@whatsapp-flow/env/server";
+import { and, desc, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
+import {
+	createInstagramClient,
+	type InstagramClient,
+	type InstagramProfile,
+	type InstagramToken,
+} from "./client";
+import {
+	instagramOptOutOrIn,
+	matchesInstagramTrigger,
+	type ParsedInstagramEvent,
+	parseInstagramTriggerConfig,
+} from "./webhook";
+
+/**
+ * Serviço do módulo Instagram: contas conectadas, contatos, eventos e o
+ * disparo dos fluxos. A lógica de processamento recebe dependências
+ * injetáveis (store, cliente Graph, executar fluxo, retomar sessão) para
+ * testar sem banco nem rede; `createInstagramStore` é a implementação
+ * Drizzle/Postgres puro (sem Supabase).
+ */
+
+export type InstagramAccountRow = typeof instagramAccount.$inferSelect;
+export type InstagramEventRow = typeof instagramEvent.$inferSelect;
+export type FlowRow = typeof flow.$inferSelect;
+
+export type InstagramContactResult = {
+	instagramContactId: string;
+	contactId: string;
+	optOut: boolean;
+};
+
+export interface InstagramStore {
+	findAccountByIgUserId(igUserId: string): Promise<InstagramAccountRow | null>;
+	findAccountById(id: string): Promise<InstagramAccountRow | null>;
+	/** Insere o evento se a chave de idempotência for nova. */
+	insertEventIfNew(input: {
+		accountId: string | null;
+		event: ParsedInstagramEvent;
+	}): Promise<{ id: string; isNew: boolean }>;
+	getEvent(id: string): Promise<InstagramEventRow | null>;
+	updateEvent(
+		id: string,
+		patch: Partial<{
+			status: string;
+			resultDetail: string | null;
+			flowId: string | null;
+			executionLogId: string | null;
+			accountId: string | null;
+		}>,
+	): Promise<void>;
+	upsertContact(input: {
+		account: InstagramAccountRow;
+		igsid: string;
+		username: string | null;
+		name?: string | null;
+		profilePictureUrl?: string | null;
+		isFollower?: boolean | null;
+		lastFlowId?: string | null;
+	}): Promise<InstagramContactResult>;
+	setOptOut(input: {
+		accountId: string;
+		igsid: string;
+		optOut: boolean;
+	}): Promise<void>;
+	listActiveInstagramFlows(deviceId: string): Promise<FlowRow[]>;
+	saveConnectedAccount(input: {
+		tenantId: string;
+		userId: string;
+		profile: InstagramProfile;
+		accessTokenEncrypted: string;
+		tokenExpiresAt: Date;
+		webhookSubscribedAt: Date | null;
+	}): Promise<InstagramAccountRow>;
+	disconnectAccount(accountId: string): Promise<void>;
+	updateAccountToken(input: {
+		accountId: string;
+		accessTokenEncrypted: string;
+		tokenExpiresAt: Date;
+	}): Promise<void>;
+	listAccountsNeedingTokenRefresh(before: Date): Promise<InstagramAccountRow[]>;
+	/**
+	 * Vincula o contato IG a um contato de outro canal da mesma organização
+	 * (por e-mail ou telefone) e funde as tags dos dois lados.
+	 */
+	linkUnifiedContact(input: {
+		instagramContactId: string;
+		tenantId: string;
+		email?: string | null;
+		phone?: string | null;
+	}): Promise<{ unifiedContactId: string } | null>;
+}
+
+export function instagramContactJid(igsid: string) {
+	return `${igsid}@instagram`;
+}
+export function instagramContactKey(igsid: string) {
+	return `jid:${instagramContactJid(igsid)}`;
+}
+
+export function createInstagramClientFromEnv(): InstagramClient {
+	return createInstagramClient({
+		appId: env.INSTAGRAM_APP_ID,
+		appSecret: env.INSTAGRAM_APP_SECRET,
+		apiVersion: env.INSTAGRAM_GRAPH_API_VERSION,
+	});
+}
+
+export function decryptInstagramToken(
+	account: Pick<InstagramAccountRow, "accessTokenEncrypted">,
+): string | null {
+	try {
+		return decryptSecret(account.accessTokenEncrypted);
+	} catch {
+		return null;
+	}
+}
+
+// ── OAuth: state assinado (tenant + usuário + retorno) ───────────────────
+
+export type InstagramOAuthState = {
+	tenantId: string;
+	userId: string;
+	organizationSlug: string;
+	expiresAt: number;
+};
+
+export function createInstagramOAuthState(
+	state: Omit<InstagramOAuthState, "expiresAt">,
+	secret: string,
+	now = Date.now(),
+): string {
+	const payload: InstagramOAuthState = {
+		...state,
+		expiresAt: now + 10 * 60 * 1000,
+	};
+	const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
+	const signature = createHmac("sha256", secret)
+		.update(encoded)
+		.digest("base64url");
+	return `${encoded}.${signature}`;
+}
+
+export function parseInstagramOAuthState(
+	value: string | null | undefined,
+	secret: string,
+	now = Date.now(),
+): InstagramOAuthState | null {
+	if (!value) return null;
+	const [encoded, signature] = value.split(".");
+	if (!encoded || !signature) return null;
+	const expected = createHmac("sha256", secret)
+		.update(encoded)
+		.digest("base64url");
+	const actualBuffer = Buffer.from(signature);
+	const expectedBuffer = Buffer.from(expected);
+	if (
+		actualBuffer.length !== expectedBuffer.length ||
+		!timingSafeEqual(actualBuffer, expectedBuffer)
+	) {
+		return null;
+	}
+	try {
+		const payload = JSON.parse(
+			Buffer.from(encoded, "base64url").toString("utf8"),
+		) as InstagramOAuthState;
+		if (!payload.tenantId || !payload.userId || payload.expiresAt < now) {
+			return null;
+		}
+		return payload;
+	} catch {
+		return null;
+	}
+}
+
+/** Callback do OAuth: troca o código, busca o perfil, assina webhooks e salva. */
+export async function completeInstagramOAuth(input: {
+	store: InstagramStore;
+	client: InstagramClient;
+	code: string;
+	redirectUri: string;
+	tenantId: string;
+	userId: string;
+}): Promise<{ account: InstagramAccountRow; token: InstagramToken }> {
+	const token = await input.client.exchangeCodeForLongToken({
+		code: input.code,
+		redirectUri: input.redirectUri,
+	});
+	const profile = await input.client.getProfile(token.accessToken);
+	let webhookSubscribedAt: Date | null = null;
+	try {
+		if (
+			await input.client.subscribeWebhooks(profile.userId, token.accessToken)
+		) {
+			webhookSubscribedAt = new Date();
+		}
+	} catch {
+		// Assinatura pode ser refeita; não impede conectar a conta.
+		webhookSubscribedAt = null;
+	}
+	const account = await input.store.saveConnectedAccount({
+		tenantId: input.tenantId,
+		userId: input.userId,
+		profile,
+		accessTokenEncrypted: encryptSecret(token.accessToken),
+		tokenExpiresAt: new Date(Date.now() + token.expiresIn * 1000),
+		webhookSubscribedAt,
+	});
+	return { account, token };
+}
+
+export async function refreshInstagramAccountToken(input: {
+	store: InstagramStore;
+	client: InstagramClient;
+	account: InstagramAccountRow;
+}): Promise<boolean> {
+	const current = decryptInstagramToken(input.account);
+	if (!current) return false;
+	const refreshed = await input.client.refreshLongLivedToken(current);
+	await input.store.updateAccountToken({
+		accountId: input.account.id,
+		accessTokenEncrypted: encryptSecret(refreshed.accessToken),
+		tokenExpiresAt: new Date(Date.now() + refreshed.expiresIn * 1000),
+	});
+	return true;
+}
+
+// ── Recebimento e processamento de eventos ───────────────────────────────
+
+export type RunInstagramFlowFn = (input: {
+	flowRow: FlowRow;
+	account: InstagramAccountRow;
+	event: ParsedInstagramEvent;
+	variables: Record<string, string>;
+}) => Promise<{ status: string; logId?: string; error?: string }>;
+
+export type ResumeInstagramSessionFn = (input: {
+	account: InstagramAccountRow;
+	event: ParsedInstagramEvent;
+}) => Promise<boolean>;
+
+export type ProcessInstagramEventResult = {
+	status: string;
+	detail?: string;
+	flowIds: string[];
+};
+
+/**
+ * Registra os eventos do payload (idempotência) e devolve os ids novos para
+ * enfileirar. Evento repetido só incrementa `attempts`, não reprocessa.
+ */
+export async function registerInstagramEvents(input: {
+	store: InstagramStore;
+	events: ParsedInstagramEvent[];
+}): Promise<{ newEventIds: string[]; duplicates: number }> {
+	const newEventIds: string[] = [];
+	let duplicates = 0;
+	for (const event of input.events) {
+		const account = event.igUserId
+			? await input.store.findAccountByIgUserId(event.igUserId)
+			: null;
+		const inserted = await input.store.insertEventIfNew({
+			accountId: account?.id ?? null,
+			event,
+		});
+		if (inserted.isNew) newEventIds.push(inserted.id);
+		else duplicates += 1;
+	}
+	return { newEventIds, duplicates };
+}
+
+export async function processInstagramEvent(input: {
+	store: InstagramStore;
+	eventId: string;
+	runFlow: RunInstagramFlowFn;
+	resumeSession: ResumeInstagramSessionFn;
+	/** Cliente Graph p/ enriquecer o contato (best effort); opcional. */
+	client?: InstagramClient;
+}): Promise<ProcessInstagramEventResult> {
+	const row = await input.store.getEvent(input.eventId);
+	if (!row)
+		return { status: "erro", detail: "Evento não encontrado", flowIds: [] };
+	if (row.status !== "recebido") {
+		return { status: row.status, detail: "Já processado", flowIds: [] };
+	}
+	const event = row.payload as unknown as ParsedInstagramEvent;
+	const account = row.accountId
+		? await input.store.findAccountById(row.accountId)
+		: event.igUserId
+			? await input.store.findAccountByIgUserId(event.igUserId)
+			: null;
+
+	const finish = async (
+		status: string,
+		detail?: string,
+		extra?: { flowId?: string; executionLogId?: string },
+	): Promise<ProcessInstagramEventResult> => {
+		await input.store.updateEvent(row.id, {
+			status,
+			resultDetail: detail ?? null,
+			accountId: account?.id ?? row.accountId,
+			flowId: extra?.flowId ?? null,
+			executionLogId: extra?.executionLogId ?? null,
+		});
+		return { status, detail, flowIds: extra?.flowId ? [extra.flowId] : [] };
+	};
+
+	if (!account) return finish("sem_conta", "Conta do Instagram não conectada");
+	if (!account.isActive || account.status === "desconectada") {
+		return finish("ignorado", "Conta do Instagram desconectada");
+	}
+	if (event.ignored || !event.igsid) {
+		return finish("ignorado", "Evento ignorado (eco, leitura ou entrega)");
+	}
+
+	// Enriquece username/nome/seguidor quando dá (não bloqueia o fluxo).
+	let profileName: string | null = null;
+	let profilePictureUrl: string | null = null;
+	let isFollower: boolean | null = null;
+	let username = event.username;
+	if (input.client && event.eventType === "comentario") {
+		const token = decryptInstagramToken(account);
+		if (token) {
+			try {
+				const profile = await input.client.getUserProfile(event.igsid, token);
+				username = profile.username ?? username;
+				profileName = profile.name;
+				profilePictureUrl = profile.profilePictureUrl;
+				isFollower = profile.isFollower;
+			} catch {
+				// segue sem enriquecer
+			}
+		}
+	}
+
+	const contactResult = await input.store.upsertContact({
+		account,
+		igsid: event.igsid,
+		username,
+		name: profileName,
+		profilePictureUrl,
+		isFollower,
+	});
+
+	if (event.eventType === "reacao") {
+		return finish("processado", "Reação registrada, sem fluxo");
+	}
+
+	const opt = event.eventType === "dm" ? instagramOptOutOrIn(event.text) : null;
+	if (opt === "opt_out") {
+		await input.store.setOptOut({
+			accountId: account.id,
+			igsid: event.igsid,
+			optOut: true,
+		});
+		return finish("opt_out", "Contato pediu para parar de receber mensagens");
+	}
+	if (opt === "opt_in") {
+		await input.store.setOptOut({
+			accountId: account.id,
+			igsid: event.igsid,
+			optOut: false,
+		});
+		return finish("opt_in", "Contato voltou a aceitar mensagens");
+	}
+	if (contactResult.optOut) {
+		return finish("ignorado", "Contato em opt-out");
+	}
+
+	// DM com sessão aguardando resposta retoma o fluxo antes da palavra-chave.
+	if (
+		event.eventType === "dm" ||
+		event.eventType === "story" ||
+		event.eventType === "postback"
+	) {
+		const resumed = await input.resumeSession({ account, event });
+		if (resumed)
+			return finish("sessao_retomada", "Resposta retomou o fluxo em espera");
+	}
+
+	const flows = await input.store.listActiveInstagramFlows(account.deviceId);
+	const matched = flows.filter((flowRow) => {
+		const config = parseInstagramTriggerConfig(flowRow.triggerConfig);
+		return config ? matchesInstagramTrigger(config, event) : false;
+	});
+	if (!matched.length) {
+		return finish("sem_match", "Nenhum fluxo ativo combinou com o evento");
+	}
+
+	const flowIds: string[] = [];
+	let firstLogId: string | undefined;
+	let firstError: string | undefined;
+	for (const flowRow of matched) {
+		const variables: Record<string, string> = {
+			canal: "instagram",
+			username: username ?? "",
+			nome: profileName ?? username ?? "",
+			primeiro_nome: (profileName ?? username ?? "").split(" ")[0] ?? "",
+			igsid: event.igsid,
+			instagram_user_id: event.igsid,
+			comentario: event.eventType === "comentario" ? event.text : "",
+			mensagem: event.text,
+			comment_id: event.commentId ?? "",
+			media_id: event.mediaId ?? "",
+			profile_url: username ? `https://www.instagram.com/${username}` : "",
+			automation_name: flowRow.name,
+			// Contexto interno do canal (persiste em sessão/delay).
+			_ig_account_id: account.id,
+			_ig_user_id: account.igUserId,
+			_ig_igsid: event.igsid,
+			_ig_comment_id: event.commentId ?? "",
+			_ig_private_reply_used: "0",
+		};
+		const execution = await input.runFlow({
+			flowRow,
+			account,
+			event,
+			variables,
+		});
+		flowIds.push(flowRow.id);
+		firstLogId ??= execution.logId;
+		if (execution.status === "failed") firstError ??= execution.error;
+		await input.store.upsertContact({
+			account,
+			igsid: event.igsid,
+			username,
+			lastFlowId: flowRow.id,
+		});
+	}
+
+	await input.store.updateEvent(row.id, {
+		status: firstError && flowIds.length === 1 ? "erro" : "processado",
+		resultDetail: firstError ?? `${flowIds.length} fluxo(s) disparado(s)`,
+		accountId: account.id,
+		flowId: flowIds[0] ?? null,
+		executionLogId: firstLogId ?? null,
+	});
+	return {
+		status: firstError && flowIds.length === 1 ? "erro" : "processado",
+		detail: firstError,
+		flowIds,
+	};
+}
+
+// ── Implementação Drizzle ────────────────────────────────────────────────
+
+type Db = ReturnType<typeof createDb>;
+
+export function createInstagramStore(db: Db): InstagramStore {
+	return {
+		async findAccountByIgUserId(igUserId) {
+			const [row] = await db
+				.select()
+				.from(instagramAccount)
+				.where(eq(instagramAccount.igUserId, igUserId))
+				.limit(1);
+			return row ?? null;
+		},
+		async findAccountById(id) {
+			const [row] = await db
+				.select()
+				.from(instagramAccount)
+				.where(eq(instagramAccount.id, id))
+				.limit(1);
+			return row ?? null;
+		},
+		async insertEventIfNew({ accountId, event }) {
+			const id = crypto.randomUUID();
+			const [inserted] = await db
+				.insert(instagramEvent)
+				.values({
+					id,
+					accountId,
+					eventType: event.eventType,
+					dedupeKey: event.dedupeKey,
+					igsid: event.igsid,
+					username: event.username,
+					commentId: event.commentId,
+					mediaId: event.mediaId,
+					text: event.text || null,
+					// Payload normalizado (sem dados além do evento da Meta).
+					payload: event as unknown as Record<string, unknown>,
+					status: "recebido",
+				})
+				.onConflictDoNothing({ target: instagramEvent.dedupeKey })
+				.returning({ id: instagramEvent.id });
+			if (inserted) return { id: inserted.id, isNew: true };
+			const [existing] = await db
+				.update(instagramEvent)
+				.set({
+					attempts: sql`${instagramEvent.attempts} + 1`,
+					updatedAt: new Date(),
+				})
+				.where(eq(instagramEvent.dedupeKey, event.dedupeKey))
+				.returning({ id: instagramEvent.id });
+			return { id: existing?.id ?? id, isNew: false };
+		},
+		async getEvent(id) {
+			const [row] = await db
+				.select()
+				.from(instagramEvent)
+				.where(eq(instagramEvent.id, id))
+				.limit(1);
+			return row ?? null;
+		},
+		async updateEvent(id, patch) {
+			await db
+				.update(instagramEvent)
+				.set({ ...patch, updatedAt: new Date() })
+				.where(eq(instagramEvent.id, id));
+		},
+		async upsertContact(input) {
+			const jid = instagramContactJid(input.igsid);
+			const [savedContact] = await db
+				.insert(contact)
+				.values({
+					id: crypto.randomUUID(),
+					deviceId: input.account.deviceId,
+					jid,
+					identityKey: instagramContactKey(input.igsid),
+					name: input.name ?? input.username,
+					pushName: input.username,
+					avatarUrl: input.profilePictureUrl ?? null,
+					isWaContact: false,
+					source: "instagram",
+				})
+				.onConflictDoUpdate({
+					target: [contact.deviceId, contact.identityKey],
+					set: {
+						name: input.name ?? input.username ?? undefined,
+						pushName: input.username ?? undefined,
+						avatarUrl: input.profilePictureUrl ?? undefined,
+						updatedAt: new Date(),
+					},
+				})
+				.returning({ id: contact.id });
+			if (!savedContact) throw new Error("Não foi possível salvar o contato");
+			const [saved] = await db
+				.insert(instagramContact)
+				.values({
+					id: crypto.randomUUID(),
+					accountId: input.account.id,
+					contactId: savedContact.id,
+					igsid: input.igsid,
+					username: input.username,
+					name: input.name ?? null,
+					profilePictureUrl: input.profilePictureUrl ?? null,
+					isFollower: input.isFollower ?? null,
+					followerCheckedAt: input.isFollower != null ? new Date() : null,
+					lastFlowId: input.lastFlowId ?? null,
+					lastInteractionAt: new Date(),
+				})
+				.onConflictDoUpdate({
+					target: [instagramContact.accountId, instagramContact.igsid],
+					set: {
+						username: input.username ?? undefined,
+						name: input.name ?? undefined,
+						profilePictureUrl: input.profilePictureUrl ?? undefined,
+						isFollower: input.isFollower ?? undefined,
+						followerCheckedAt:
+							input.isFollower != null ? new Date() : undefined,
+						lastFlowId: input.lastFlowId ?? undefined,
+						lastInteractionAt: new Date(),
+						updatedAt: new Date(),
+					},
+				})
+				.returning({
+					id: instagramContact.id,
+					optOut: instagramContact.optOut,
+				});
+			if (!saved)
+				throw new Error("Não foi possível salvar o contato do Instagram");
+			return {
+				instagramContactId: saved.id,
+				contactId: savedContact.id,
+				optOut: saved.optOut,
+			};
+		},
+		async setOptOut({ accountId, igsid, optOut }) {
+			await db
+				.update(instagramContact)
+				.set({ optOut, updatedAt: new Date() })
+				.where(
+					and(
+						eq(instagramContact.accountId, accountId),
+						eq(instagramContact.igsid, igsid),
+					),
+				);
+		},
+		async listActiveInstagramFlows(deviceId) {
+			return db
+				.select()
+				.from(flow)
+				.where(
+					and(
+						eq(flow.deviceId, deviceId),
+						eq(flow.triggerType, "instagram"),
+						eq(flow.status, "active"),
+					),
+				)
+				.orderBy(desc(flow.updatedAt));
+		},
+		async saveConnectedAccount(input) {
+			const [existing] = await db
+				.select()
+				.from(instagramAccount)
+				.where(eq(instagramAccount.igUserId, input.profile.userId))
+				.limit(1);
+			if (existing && existing.tenantId !== input.tenantId) {
+				throw new Error(
+					"Esta conta do Instagram já está conectada em outra organização",
+				);
+			}
+			const deviceName = `Instagram @${input.profile.username}`;
+			let deviceId = existing?.deviceId;
+			if (!deviceId) {
+				deviceId = crypto.randomUUID();
+				await db.insert(device).values({
+					id: deviceId,
+					userId: input.userId,
+					tenantId: input.tenantId,
+					name: deviceName,
+					provider: "instagram",
+					externalId: input.profile.userId,
+					status: "connected",
+					lastConnectedAt: new Date(),
+				});
+			} else {
+				await db
+					.update(device)
+					.set({
+						name: deviceName,
+						status: "connected",
+						lastConnectedAt: new Date(),
+						updatedAt: new Date(),
+					})
+					.where(eq(device.id, deviceId));
+			}
+			const values = {
+				tenantId: input.tenantId,
+				userId: input.userId,
+				deviceId,
+				igUserId: input.profile.userId,
+				username: input.profile.username,
+				name: input.profile.name,
+				profilePictureUrl: input.profile.profilePictureUrl,
+				accessTokenEncrypted: input.accessTokenEncrypted,
+				tokenExpiresAt: input.tokenExpiresAt,
+				webhookSubscribedAt: input.webhookSubscribedAt,
+				status: "conectada",
+				lastError: null,
+				isActive: true,
+			};
+			const [saved] = await db
+				.insert(instagramAccount)
+				.values({ id: existing?.id ?? crypto.randomUUID(), ...values })
+				.onConflictDoUpdate({
+					target: instagramAccount.igUserId,
+					set: { ...values, updatedAt: new Date() },
+				})
+				.returning();
+			if (!saved)
+				throw new Error("Não foi possível salvar a conta do Instagram");
+			return saved;
+		},
+		async disconnectAccount(accountId) {
+			const [account] = await db
+				.update(instagramAccount)
+				.set({ status: "desconectada", isActive: false, updatedAt: new Date() })
+				.where(eq(instagramAccount.id, accountId))
+				.returning({ deviceId: instagramAccount.deviceId });
+			if (account) {
+				await db
+					.update(device)
+					.set({ status: "disconnected", updatedAt: new Date() })
+					.where(eq(device.id, account.deviceId));
+			}
+		},
+		async updateAccountToken({
+			accountId,
+			accessTokenEncrypted,
+			tokenExpiresAt,
+		}) {
+			await db
+				.update(instagramAccount)
+				.set({
+					accessTokenEncrypted,
+					tokenExpiresAt,
+					lastTokenRefreshAt: new Date(),
+					status: "conectada",
+					lastError: null,
+					updatedAt: new Date(),
+				})
+				.where(eq(instagramAccount.id, accountId));
+		},
+		async listAccountsNeedingTokenRefresh(before) {
+			return db
+				.select()
+				.from(instagramAccount)
+				.where(
+					and(
+						eq(instagramAccount.isActive, true),
+						lt(instagramAccount.tokenExpiresAt, before),
+					),
+				);
+		},
+		async linkUnifiedContact(input) {
+			const [igContact] = await db
+				.select()
+				.from(instagramContact)
+				.where(eq(instagramContact.id, input.instagramContactId))
+				.limit(1);
+			if (!igContact) return null;
+			const conditions = [];
+			if (input.email?.trim()) {
+				conditions.push(
+					sql`lower(${contact.email}) = lower(${input.email.trim()})`,
+				);
+			}
+			const phoneDigits = input.phone?.replace(/\D/g, "");
+			if (phoneDigits) conditions.push(eq(contact.phoneNumber, phoneDigits));
+			if (!conditions.length) return null;
+			const [candidate] = await db
+				.select({ id: contact.id })
+				.from(contact)
+				.innerJoin(device, eq(contact.deviceId, device.id))
+				.where(
+					and(
+						eq(device.tenantId, input.tenantId),
+						ne(contact.id, igContact.contactId),
+						or(...conditions),
+					),
+				)
+				.limit(1);
+			if (!candidate) return null;
+			await db
+				.update(instagramContact)
+				.set({ unifiedContactId: candidate.id, updatedAt: new Date() })
+				.where(eq(instagramContact.id, igContact.id));
+			// Funde as tags: o que um canal tem, o outro passa a ter.
+			const tagRows = await db
+				.select({ contactId: contactTag.contactId, tagId: contactTag.tagId })
+				.from(contactTag)
+				.where(
+					inArray(contactTag.contactId, [igContact.contactId, candidate.id]),
+				);
+			const tagIds = [...new Set(tagRows.map((row) => row.tagId))];
+			if (tagIds.length) {
+				await db
+					.insert(contactTag)
+					.values(
+						[igContact.contactId, candidate.id].flatMap((contactId) =>
+							tagIds.map((tagId) => ({ contactId, tagId })),
+						),
+					)
+					.onConflictDoNothing();
+			}
+			// Guarda e-mail/telefone no contato IG para casamentos futuros.
+			await db
+				.update(contact)
+				.set({
+					email: input.email?.trim() || undefined,
+					phoneNumber: phoneDigits || undefined,
+					updatedAt: new Date(),
+				})
+				.where(eq(contact.id, igContact.contactId));
+			return { unifiedContactId: candidate.id };
+		},
+	};
+}

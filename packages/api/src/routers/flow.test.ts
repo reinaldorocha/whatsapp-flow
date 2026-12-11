@@ -274,7 +274,7 @@ describe("validateFlowGraph interactive branches", () => {
 		];
 
 		expect(validateFlowGraph(nodes, edges)).toBe(
-			"send-button node has a stale option branch",
+			"O bloco send-button tem uma saída de opção desatualizada",
 		);
 	});
 
@@ -294,7 +294,7 @@ describe("validateFlowGraph interactive branches", () => {
 		];
 
 		expect(validateFlowGraph(nodes, edges)).toBe(
-			"send-button node branches must use option handles",
+			"As saídas do bloco send-button devem usar as saídas das opções",
 		);
 	});
 
@@ -334,7 +334,8 @@ describe("validateFlowGraph interactive branches", () => {
 		expect(validateFlowGraphDiagnostics(nodes, edges)).toEqual([
 			{
 				issueCode: "interactive_missing_handle",
-				message: "send-button node branches must use option handles",
+				message:
+					"As saídas do bloco send-button devem usar as saídas das opções",
 				nodeId: "catalog",
 				edgeId: "catalog-generic",
 				expectedHandles: ["option:books", "option:music"],
@@ -371,7 +372,8 @@ describe("validateFlowGraph interactive branches", () => {
 		expect(validateFlowGraphDiagnostics(nodes, edges)).toEqual([
 			{
 				issueCode: "interactive_missing_handle",
-				message: "send-quick-reply node branches must use option handles",
+				message:
+					"As saídas do bloco send-quick-reply devem usar as saídas das opções",
 				nodeId: "csat",
 				edgeId: "csat-generic",
 				expectedHandles: ["option:good", "option:bad"],
@@ -379,7 +381,7 @@ describe("validateFlowGraph interactive branches", () => {
 			{
 				issueCode: "interactive_missing_branch",
 				message:
-					"send-quick-reply node needs a connected branch for option:bad",
+					"O bloco send-quick-reply precisa de uma saída conectada para option:bad",
 				nodeId: "csat",
 				expectedHandles: ["option:good", "option:bad"],
 				missingHandles: ["option:bad"],
@@ -452,7 +454,7 @@ describe("validateFlowGraph interactive branches", () => {
 			"poll_invalid_timeout",
 		]);
 		expect(validateFlowGraph(nodes, edges)).toBe(
-			"send-poll node needs a non-empty question up to 255 characters",
+			"O bloco Enquete precisa de uma pergunta não vazia de até 255 caracteres",
 		);
 	});
 
@@ -520,7 +522,8 @@ describe("validateFlowGraph interactive branches", () => {
 		expect(validateFlowGraphDiagnostics(nodes, edges)).toEqual([
 			{
 				issueCode: "poll_invalid_warning",
-				message: "send-poll warnings must be valid and before the timeout",
+				message:
+					"Os avisos do bloco Enquete devem ser válidos e anteriores ao tempo limite",
 				nodeId: "poll",
 			},
 		]);
@@ -572,5 +575,190 @@ describe("validateFlowGraph interactive branches", () => {
 		];
 
 		expect(validateFlowGraph(nodes, edges)).toBeNull();
+	});
+});
+
+describe("validateFlowGraph blocos de tag e e-mail", () => {
+	const endNode = { id: "end", type: "end", data: {} };
+
+	test("aceita add-tag, remove-tag, tag-condition e send-email válidos", () => {
+		const nodes = [
+			triggerNode(),
+			{ id: "add", type: "add-tag", data: { tagName: "vip" } },
+			{ id: "cond", type: "tag-condition", data: { tagName: "vip" } },
+			{
+				id: "mail",
+				type: "send-email",
+				data: { emailSubject: "Oi", emailBody: "Corpo" },
+			},
+			{ id: "rm", type: "remove-tag", data: { tagName: "vip" } },
+			endNode,
+		];
+		const edges = [
+			{ source: "trigger", target: "add" },
+			{ source: "add", target: "cond" },
+			{ source: "cond", target: "mail", sourceHandle: "true" },
+			{ source: "cond", target: "rm", sourceHandle: "false" },
+			{ source: "mail", target: "end" },
+			{ source: "rm", target: "end" },
+		];
+		expect(validateFlowGraph(nodes, edges)).toBeNull();
+	});
+
+	test("exige nome da tag nos blocos de tag", () => {
+		for (const type of ["add-tag", "remove-tag", "tag-condition"]) {
+			const nodes = [
+				triggerNode(),
+				{ id: "n", type, data: { tagName: " " } },
+				endNode,
+			];
+			const edges = [
+				{ source: "trigger", target: "n" },
+				{ source: "n", target: "end", sourceHandle: "true" },
+				{ source: "n", target: "end", sourceHandle: "false" },
+			];
+			expect(validateFlowGraph(nodes, edges)).toContain("nome da tag");
+		}
+	});
+
+	test("exige saídas true/false na condição por tag", () => {
+		const nodes = [
+			triggerNode(),
+			{ id: "cond", type: "tag-condition", data: { tagName: "vip" } },
+			endNode,
+		];
+		const edges = [
+			{ source: "trigger", target: "cond" },
+			{ source: "cond", target: "end", sourceHandle: "true" },
+		];
+		expect(validateFlowGraph(nodes, edges)).toBe(
+			"O bloco Condição por tag precisa de uma saída falsa (false)",
+		);
+	});
+
+	test("exige assunto e corpo no bloco Enviar e-mail", () => {
+		const base = [triggerNode(), endNode];
+		const edges = [
+			{ source: "trigger", target: "mail" },
+			{ source: "mail", target: "end" },
+		];
+		expect(
+			validateFlowGraph(
+				[...base, { id: "mail", type: "send-email", data: { emailBody: "x" } }],
+				edges,
+			),
+		).toContain("assunto");
+		expect(
+			validateFlowGraph(
+				[
+					...base,
+					{ id: "mail", type: "send-email", data: { emailSubject: "x" } },
+				],
+				edges,
+			),
+		).toContain("corpo");
+	});
+});
+
+describe("validateFlowGraph Instagram", () => {
+	const igTrigger = {
+		id: "trigger",
+		type: "trigger",
+		data: {
+			triggerKind: "instagram_comment",
+			keywords: ["eu quero"],
+			matchType: "contains",
+		},
+	};
+	const endNode = { id: "end", type: "end", data: {} };
+
+	test("aceita gatilho de comentário + blocos do Instagram válidos", () => {
+		const nodes = [
+			igTrigger,
+			{
+				id: "resp",
+				type: "ig-reply-comment",
+				data: { igText: "Te chamei na DM!" },
+			},
+			{ id: "cond", type: "ig-follower-condition", data: {} },
+			{
+				id: "dm",
+				type: "ig-send-dm",
+				data: {
+					igText: "Aqui está o link",
+					igButtonLabel: "Abrir",
+					igButtonUrl: "https://exemplo",
+				},
+			},
+			{
+				id: "pedir",
+				type: "ig-send-dm",
+				data: { igText: "Segue o perfil e comenta de novo" },
+			},
+			endNode,
+		];
+		const edges = [
+			{ source: "trigger", target: "resp" },
+			{ source: "resp", target: "cond" },
+			{ source: "cond", target: "dm", sourceHandle: "true" },
+			{ source: "cond", target: "pedir", sourceHandle: "false" },
+			{ source: "dm", target: "end" },
+			{ source: "pedir", target: "end" },
+		];
+		expect(validateFlowGraph(nodes, edges)).toBeNull();
+	});
+
+	test("exige palavra-chave no gatilho do Instagram (exceto qualquer texto)", () => {
+		const nodes = [
+			{ ...igTrigger, data: { triggerKind: "instagram_dm", keywords: [] } },
+			{ id: "dm", type: "ig-send-dm", data: { igText: "oi" } },
+			endNode,
+		];
+		const edges = [
+			{ source: "trigger", target: "dm" },
+			{ source: "dm", target: "end" },
+		];
+		expect(validateFlowGraph(nodes, edges)).toContain("palavra-chave");
+		const anyNodes = [
+			{
+				...igTrigger,
+				data: { triggerKind: "instagram_dm", keywords: [], matchType: "any" },
+			},
+			{ id: "dm", type: "ig-send-dm", data: { igText: "oi" } },
+			endNode,
+		];
+		expect(validateFlowGraph(anyNodes, edges)).toBeNull();
+	});
+
+	test("exige texto nos blocos de DM/resposta e saídas na condição de seguidor", () => {
+		const edges = [
+			{ source: "trigger", target: "n" },
+			{ source: "n", target: "end" },
+		];
+		expect(
+			validateFlowGraph(
+				[igTrigger, { id: "n", type: "ig-send-dm", data: {} }, endNode],
+				edges,
+			),
+		).toContain("Enviar DM");
+		expect(
+			validateFlowGraph(
+				[igTrigger, { id: "n", type: "ig-reply-comment", data: {} }, endNode],
+				edges,
+			),
+		).toContain("Responder comentário");
+		expect(
+			validateFlowGraph(
+				[
+					igTrigger,
+					{ id: "n", type: "ig-follower-condition", data: {} },
+					endNode,
+				],
+				[
+					{ source: "trigger", target: "n" },
+					{ source: "n", target: "end", sourceHandle: "true" },
+				],
+			),
+		).toContain("saída falsa");
 	});
 });

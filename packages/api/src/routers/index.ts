@@ -6,8 +6,10 @@ import { deviceRouter } from "./device";
 import { flowRouter } from "./flow";
 import { flowLogRouter } from "./flow-log";
 import { flowSessionRouter } from "./flow-session";
+import { getfyRouter } from "./getfy";
 import { groupRouter } from "./group";
 import { inboxRouter } from "./inbox";
+import { instagramRouter } from "./instagram";
 import { mediaRouter } from "./media";
 import { organizationRouter } from "./organization";
 import { rbacRouter } from "./rbac";
@@ -39,6 +41,8 @@ export const appRouter = router({
 	organization: organizationRouter,
 	rbac: rbacRouter,
 	webhook: webhookRouter,
+	getfy: getfyRouter,
+	instagram: instagramRouter,
 	settings: settingsRouter,
 	tenant: tenantRouter,
 	user: userRouter,

@@ -84,6 +84,10 @@ export type DeviceResourceSyncJobPayload = {
 	syncRunId: string;
 };
 
+export type InstagramEventJobPayload = {
+	eventId: string;
+};
+
 export type JobPayloadByKind = {
 	"webhook.deliver": WebhookDeliverJobPayload;
 	"flow.execute": FlowExecuteJobPayload;
@@ -93,9 +97,14 @@ export type JobPayloadByKind = {
 	"flow.wait_warning": FlowWaitWarningJobPayload;
 	"flow.wait_timeout": FlowWaitTimeoutJobPayload;
 	"device.resource_sync": DeviceResourceSyncJobPayload;
+	"instagram.event": InstagramEventJobPayload;
 };
 
 export type JobKind = keyof JobPayloadByKind;
+
+export function instagramEventJobIdempotencyKey(eventId: string) {
+	return `instagram:event:${eventId}`;
+}
 
 export function webhookDeliveryJobIdempotencyKey(deliveryId: string) {
 	return `webhook:delivery:${deliveryId}`;

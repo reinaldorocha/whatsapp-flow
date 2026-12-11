@@ -9,6 +9,11 @@ import {
 	sendDeviceMessage,
 } from "@whatsapp-flow/whatsapp";
 import { and, eq, lte } from "drizzle-orm";
+import {
+	createInstagramClientFromEnv,
+	createInstagramStore,
+	decryptInstagramToken,
+} from "../instagram/service";
 import { logger } from "../observability/logger";
 import {
 	continueFlowExecution,
@@ -319,9 +324,24 @@ export async function processFlowWaitWarningJob(
 		incomingText: input.incomingText,
 		variables: input.variables,
 	});
-	const replyJid = resolveJobReplyJid(input);
-	if (!replyJid) return;
-	await sendDeviceMessage(input.deviceId, replyJid, { type: "text", text });
+	const variables = input.variables as Record<string, string>;
+	if (variables.canal === "instagram" && variables._ig_account_id) {
+		const account = await createInstagramStore(db).findAccountById(
+			variables._ig_account_id,
+		);
+		const accessToken = account ? decryptInstagramToken(account) : null;
+		if (!account || !accessToken || !variables._ig_igsid) return;
+		await createInstagramClientFromEnv().sendDirectMessage({
+			igUserId: account.igUserId,
+			recipientId: variables._ig_igsid,
+			accessToken,
+			text,
+		});
+	} else {
+		const replyJid = resolveJobReplyJid(input);
+		if (!replyJid) return;
+		await sendDeviceMessage(input.deviceId, replyJid, { type: "text", text });
+	}
 	await recordFlowExecutionEvent({
 		executionLogId: input.executionLogId,
 		flowId: input.flowId,
