@@ -25,9 +25,14 @@ const applicationTables = [
 	"flow_node_secret",
 	"flow_session",
 	"flow_trigger_secret",
+	"getfy_event_flow",
+	"getfy_received_event",
 	"group_participant",
 	"group_tag",
 	"inbox_message",
+	"instagram_account",
+	"instagram_contact",
+	"instagram_event",
 	"inbox_thread",
 	"job_queue",
 	"permission",
@@ -67,6 +72,12 @@ const tenantSharingMigrationIndex = migrationJournal.entries.findIndex(
 const organizationFoundationMigrationIndex = migrationJournal.entries.findIndex(
 	({ tag }) => tag === "0005_keen_lord_tyger",
 );
+const getfyMigrationIndex = migrationJournal.entries.findIndex(
+	({ tag }) => tag === "0006_getfy_e_importacao_csv",
+);
+const instagramMigrationIndex = migrationJournal.entries.findIndex(
+	({ tag }) => tag === "0007_instagram",
+);
 
 if (tenantSharingMigrationIndex === -1) {
 	throw new Error(
@@ -94,6 +105,11 @@ const applicationTableMigrationIndexes: Partial<
 	tenant_role: organizationFoundationMigrationIndex,
 	tenant_role_assignment: organizationFoundationMigrationIndex,
 	tenant_role_permission: organizationFoundationMigrationIndex,
+	getfy_event_flow: getfyMigrationIndex,
+	getfy_received_event: getfyMigrationIndex,
+	instagram_account: instagramMigrationIndex,
+	instagram_contact: instagramMigrationIndex,
+	instagram_event: instagramMigrationIndex,
 };
 
 export type MigrationLedgerEntry = {
