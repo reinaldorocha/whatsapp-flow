@@ -118,7 +118,9 @@ export function IntegracaoGetfy({
 							{flows.map((flow) => (
 								<NativeSelectOption key={flow.id} value={flow.id}>
 									{flow.name}
-									{flow.status !== "active" ? ` (${flow.status})` : ""}
+									{flow.status !== "active"
+										? ` (${flow.status === "draft" ? "rascunho" : flow.status === "paused" ? "pausado" : flow.status})`
+										: ""}
 								</NativeSelectOption>
 							))}
 						</NativeSelect>

@@ -41,7 +41,7 @@ function GroupsPage() {
 		trpc.group.syncOne.mutationOptions({
 			onSuccess: (result) => {
 				trackSyncCompletion(result);
-				toast.success("Group sync queued");
+				toast.success("Sincronização do grupo enfileirada");
 			},
 			onError: (error) => toast.error(error.message),
 		}),
@@ -50,7 +50,7 @@ function GroupsPage() {
 	const columns = [
 		{
 			key: "subject",
-			header: "Group Name",
+			header: "Nome do grupo",
 			cell: (row: (typeof groups)[0]) => (
 				<div className="flex flex-col">
 					<span className="font-medium text-xs">{row.subject}</span>
@@ -64,7 +64,7 @@ function GroupsPage() {
 		},
 		{
 			key: "participants",
-			header: "Members",
+			header: "Membros",
 			cell: (row: (typeof groups)[0]) => (
 				<span className="text-xs">{row.participantCount}</span>
 			),
@@ -80,22 +80,26 @@ function GroupsPage() {
 		},
 		{
 			key: "source",
-			header: "Source",
+			header: "Origem",
 			cell: (row: (typeof groups)[0]) => (
 				<Badge variant="outline" className="h-4 px-1 text-[9px]">
-					{row.source}
+					{row.source === "sync"
+						? "Sincronização"
+						: row.source === "manual"
+							? "Manual"
+							: row.source}
 				</Badge>
 			),
 		},
 		{
 			key: "isMember",
-			header: "Member",
+			header: "Membro",
 			cell: (row: (typeof groups)[0]) => (
 				<Badge
 					variant={row.isMember ? "default" : "secondary"}
 					className="h-4 px-1 text-[9px]"
 				>
-					{row.isMember ? "✓" : "Left"}
+					{row.isMember ? "✓" : "Saiu"}
 				</Badge>
 			),
 		},
@@ -136,7 +140,7 @@ function GroupsPage() {
 								onClick={() => syncOneMut.mutate({ id: row.id })}
 							>
 								<RefreshCw className="size-3.5" />
-								Refresh from WhatsApp
+								Atualizar pelo WhatsApp
 							</DropdownMenuItem>
 						</DropdownMenuContent>
 					</DropdownMenu>
@@ -149,9 +153,10 @@ function GroupsPage() {
 		<div className="flex flex-col gap-4 p-4">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div>
-					<h1 className="font-semibold text-base">Groups</h1>
+					<h1 className="font-semibold text-base">Grupos</h1>
 					<p className="text-muted-foreground text-xs">
-						{groups.length} groups · synced from your WhatsApp devices
+						{groups.length} grupo{groups.length === 1 ? "" : "s"} ·
+						sincronizados dos seus dispositivos do WhatsApp
 					</p>
 				</div>
 				<ResourceSyncControls devices={devices} resource="groups" />
@@ -161,7 +166,7 @@ function GroupsPage() {
 				<Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
 				<Input
 					className="h-8 pl-8 text-xs"
-					placeholder="Search groups..."
+					placeholder="Buscar grupos..."
 					value={search}
 					onChange={(e) => setSearch(e.target.value)}
 				/>
@@ -172,8 +177,8 @@ function GroupsPage() {
 					<UsersRound className="size-8 opacity-30" />
 					<p className="text-xs">
 						{search
-							? "No groups found"
-							: "No groups yet — connect a device to sync"}
+							? "Nenhum grupo encontrado"
+							: "Nenhum grupo ainda — conecte um dispositivo para sincronizar"}
 					</p>
 				</div>
 			) : (

@@ -20,7 +20,7 @@ export const Route = createFileRoute("/dashboard/$organizationSlug")({
 
 		const slug = organization.slug;
 		if (!slug) {
-			throw new Error("Verified organization is missing a slug");
+			throw new Error("A organização verificada está sem slug");
 		}
 
 		return {
@@ -57,7 +57,8 @@ function OrganizationDashboardLayout() {
 								{organization.name}
 							</h1>
 							<p className="hidden text-muted-foreground text-xs sm:block">
-								Manage devices, flows, inbox, and automation logs.
+								Gerencie dispositivos, fluxos, caixa de entrada e registros de
+								automação.
 							</p>
 						</div>
 						<UserMenu />

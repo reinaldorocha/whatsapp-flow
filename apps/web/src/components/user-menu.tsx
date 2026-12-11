@@ -17,7 +17,7 @@ import { useActiveOrganization } from "@/components/active-organization";
 import { authClient } from "@/lib/auth-client";
 
 function getInitials(name?: string | null, email?: string | null) {
-	const value = name || email || "User";
+	const value = name || email || "Usuário";
 	return value
 		.split(" ")
 		.slice(0, 2)
@@ -38,7 +38,7 @@ export default function UserMenu() {
 	if (!session) {
 		return (
 			<Link to="/login">
-				<Button variant="outline">Sign In</Button>
+				<Button variant="outline">Entrar</Button>
 			</Link>
 		);
 	}
@@ -82,7 +82,7 @@ export default function UserMenu() {
 						}
 					>
 						<User className="size-3.5" />
-						Account
+						Conta
 					</DropdownMenuItem>
 					<DropdownMenuItem
 						variant="destructive"
@@ -97,7 +97,7 @@ export default function UserMenu() {
 						}}
 					>
 						<LogOut className="size-3.5" />
-						Sign Out
+						Sair
 					</DropdownMenuItem>
 				</DropdownMenuGroup>
 			</DropdownMenuContent>

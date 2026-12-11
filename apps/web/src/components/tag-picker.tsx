@@ -100,7 +100,7 @@ export function TagPicker({
 						variant="ghost"
 						size="icon-xs"
 						className="size-6"
-						aria-label="Manage tags"
+						aria-label="Gerenciar tags"
 					/>
 				}
 			>
@@ -110,7 +110,7 @@ export function TagPicker({
 				<div className="mb-2 flex gap-1">
 					<Input
 						className="h-7 text-xs"
-						placeholder="New tag"
+						placeholder="Nova tag"
 						value={newName}
 						onChange={(event) => setNewName(event.target.value)}
 						onKeyDown={(event) => {
@@ -125,7 +125,7 @@ export function TagPicker({
 						disabled={!newName.trim() || createTag.isPending}
 						onClick={() => createTag.mutate({ name: newName.trim() })}
 					>
-						Add
+						Adicionar
 					</Button>
 				</div>
 				<div className="flex max-h-48 flex-col overflow-y-auto">

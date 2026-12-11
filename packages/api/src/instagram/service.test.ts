@@ -67,7 +67,9 @@ function flowRow(overrides: Partial<FlowRow> = {}): FlowRow {
 	} as FlowRow;
 }
 
-function fakeStore(input: { flows?: FlowRow[]; optOut?: boolean } = {}) {
+function fakeStore(
+	input: { flows?: FlowRow[]; optOut?: boolean; tagNames?: string[] } = {},
+) {
 	const events = new Map<string, InstagramEventRow>();
 	const byDedupe = new Map<string, string>();
 	let sequence = 0;
@@ -126,6 +128,9 @@ function fakeStore(input: { flows?: FlowRow[]; optOut?: boolean } = {}) {
 		async setOptOut() {},
 		async listActiveInstagramFlows() {
 			return input.flows ?? [flowRow()];
+		},
+		async listContactTagNames() {
+			return input.tagNames ?? [];
 		},
 		async saveConnectedAccount(saveInput) {
 			return {
@@ -320,6 +325,44 @@ describe("processamento de eventos do Instagram", () => {
 		expect(result.status).toBe("opt_out");
 	});
 
+	test("gatilho por tag só dispara para contato com a tag", async () => {
+		const flowComTag = flowRow({
+			triggerConfig: {
+				triggerKind: "instagram_comment",
+				keywords: ["eu quero"],
+				matchType: "contains",
+				postId: null,
+				postIds: [],
+				tagNames: ["quente"],
+			},
+		});
+		for (const [tagNames, esperado] of [
+			[[], "sem_match"],
+			[["Quente"], "processado"],
+		] as const) {
+			const { store } = fakeStore({
+				flows: [flowComTag],
+				tagNames: [...tagNames],
+			});
+			const { newEventIds } = await registerInstagramEvents({
+				store,
+				events: [commentEvent("eu quero")],
+			});
+			let runs = 0;
+			const result = await processInstagramEvent({
+				store,
+				eventId: newEventIds[0] as string,
+				runFlow: async () => {
+					runs += 1;
+					return { status: "completed" };
+				},
+				resumeSession: async () => false,
+			});
+			expect(result.status).toBe(esperado);
+			expect(runs).toBe(esperado === "processado" ? 1 : 0);
+		}
+	});
+
 	test("conta não conectada registra sem_conta", async () => {
 		const { store } = fakeStore();
 		const event = { ...commentEvent("eu quero"), igUserId: "outra-conta" };
@@ -381,6 +424,8 @@ describe("OAuth (mock)", () => {
 			sendPrivateReply: async () => ({ messageId: null }),
 			sendDirectMediaMessage: async () => ({ messageId: null }),
 			sendPublicCommentReply: async () => ({ id: null }),
+			sendReaction: async () => ({ messageId: null }),
+			listMedia: async () => [],
 		};
 		const { account: saved } = await completeInstagramOAuth({
 			store,

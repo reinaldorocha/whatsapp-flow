@@ -9,8 +9,8 @@ import { authClient } from "@/lib/auth-client";
 import { useTRPC } from "@/utils/trpc";
 
 const links = [
-	{ href: "#features", label: "Features" },
-	{ href: "#workflow", label: "Workflow" },
+	{ href: "#features", label: "Recursos" },
+	{ href: "#workflow", label: "Como funciona" },
 ] as const;
 
 export default function Header() {
@@ -78,7 +78,7 @@ function HeaderAuthButton() {
 	if (session) {
 		return (
 			<Link to="/dashboard" className={cn(buttonVariants({ size: "sm" }))}>
-				Dashboard
+				Painel
 			</Link>
 		);
 	}
@@ -88,7 +88,7 @@ function HeaderAuthButton() {
 			to="/login"
 			className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
 		>
-			Sign in
+			Entrar
 		</Link>
 	);
 }

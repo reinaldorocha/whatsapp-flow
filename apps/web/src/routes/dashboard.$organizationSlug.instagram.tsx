@@ -22,6 +22,19 @@ const STATUS_LABELS: Record<string, string> = {
 	conectada: "Conectada",
 	desconectada: "Desconectada",
 	erro: "Erro",
+	// Status crus do device-sombra / registros antigos:
+	connected: "Conectada",
+	disconnected: "Desconectada",
+	connecting: "Conectando",
+	banned: "Banida",
+	error: "Erro",
+};
+const EVENT_TYPE_LABELS: Record<string, string> = {
+	comentario: "Comentário",
+	dm: "DM",
+	story: "Resposta a story",
+	postback: "Toque em botão",
+	reacao: "Reação",
 };
 const EVENT_STATUS_LABELS: Record<string, string> = {
 	recebido: "Recebido",
@@ -106,6 +119,8 @@ function AccountAutomations({
 							keywords?: string[];
 							matchType?: string;
 							postId?: string | null;
+							postIds?: string[];
+							tagNames?: string[];
 						} | null;
 						return (
 							<div
@@ -129,7 +144,14 @@ function AccountAutomations({
 									{config?.matchType === "any"
 										? "qualquer texto"
 										: (config?.keywords ?? []).join(", ")}
-									{config?.postId ? ` · post ${config.postId}` : ""}
+									{(config?.postIds?.length ?? 0) > 1
+										? ` · ${config?.postIds?.length} posts/stories`
+										: config?.postIds?.[0] || config?.postId
+											? ` · post ${config?.postIds?.[0] ?? config?.postId}`
+											: ""}
+									{config?.tagNames?.length
+										? ` · tags: ${config.tagNames.join(", ")}`
+										: ""}
 								</span>
 								<Badge variant="secondary" className="h-4 px-1 text-[9px]">
 									{automation.status === "active"
@@ -424,7 +446,7 @@ function InstagramPage() {
 						>
 							<span>{new Date(event.createdAt).toLocaleString("pt-BR")}</span>
 							<Badge variant="outline" className="h-4 px-1 text-[9px]">
-								{event.eventType}
+								{EVENT_TYPE_LABELS[event.eventType] ?? event.eventType}
 							</Badge>
 							<span>@{event.username ?? "—"}</span>
 							<span className="max-w-64 truncate">{event.text ?? ""}</span>

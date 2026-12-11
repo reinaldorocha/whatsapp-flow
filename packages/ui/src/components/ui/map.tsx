@@ -601,7 +601,7 @@ function PopupCloseButton({ onClick }: { onClick: () => void }) {
 		<button
 			type="button"
 			onClick={onClick}
-			aria-label="Close popup"
+			aria-label="Fechar janela"
 			className="absolute top-1 right-1 z-10 inline-flex size-5 cursor-pointer items-center justify-center rounded-sm text-foreground transition-colors hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
 		>
 			<X className="size-3.5" />
@@ -943,7 +943,7 @@ function MapControls({
 			)}
 			{showFullscreen && (
 				<ControlGroup>
-					<ControlButton onClick={handleFullscreen} label="Toggle fullscreen">
+					<ControlButton onClick={handleFullscreen} label="Alternar tela cheia">
 						<Maximize className="size-4" />
 					</ControlButton>
 				</ControlGroup>

@@ -8,8 +8,8 @@ export const Route = createFileRoute("/dashboard/$organizationSlug/logs")({
 function LogsPage() {
 	return (
 		<FlowLogsView
-			title="Execution Logs"
-			description="Execution history across your flows."
+			title="Registros de execução"
+			description="Histórico de execuções de todos os seus fluxos."
 		/>
 	);
 }

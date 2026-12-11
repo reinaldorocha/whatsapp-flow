@@ -14,6 +14,7 @@ import { protectedProcedure, router } from "../index";
 import {
 	createInstagramClientFromEnv,
 	createInstagramStore,
+	decryptInstagramToken,
 	refreshInstagramAccountToken,
 } from "../instagram/service";
 
@@ -145,6 +146,85 @@ export const instagramRouter = router({
 				});
 			}
 			return { ok: true };
+		}),
+
+	/**
+	 * Mídias da conta (posts/reels/stories) para o seletor do gatilho.
+	 * Aceita o dispositivo do fluxo (device-sombra) ou a conta. Sem conta
+	 * conectada, devolve lista vazia com o motivo — a UI mantém o campo
+	 * manual de ID.
+	 */
+	listMedia: protectedProcedure
+		.input(
+			z.object({
+				tenantId: z.string().min(1),
+				deviceId: z.string().min(1).nullable().optional(),
+				accountId: z.string().min(1).nullable().optional(),
+			}),
+		)
+		.query(async ({ ctx, input }) => {
+			await requireTenantMembership(
+				ctx.db,
+				input.tenantId,
+				ctx.session.user.id,
+			);
+			const conditions = [eq(instagramAccount.tenantId, input.tenantId)];
+			if (input.accountId) {
+				conditions.push(eq(instagramAccount.id, input.accountId));
+			} else if (input.deviceId) {
+				conditions.push(eq(instagramAccount.deviceId, input.deviceId));
+			} else {
+				return {
+					conectado: false,
+					username: null,
+					midias: [],
+					erro: "Vincule o fluxo à conta do Instagram para listar as mídias",
+				};
+			}
+			const [account] = await ctx.db
+				.select()
+				.from(instagramAccount)
+				.where(and(...conditions))
+				.limit(1);
+			if (!account || !account.isActive) {
+				return {
+					conectado: false,
+					username: account?.username ?? null,
+					midias: [],
+					erro: "Conta do Instagram não conectada neste fluxo",
+				};
+			}
+			const accessToken = decryptInstagramToken(account);
+			if (!accessToken) {
+				return {
+					conectado: false,
+					username: account.username,
+					midias: [],
+					erro: "Token da conta indisponível; reconecte o Instagram",
+				};
+			}
+			try {
+				const midias = await createInstagramClientFromEnv().listMedia({
+					igUserId: account.igUserId,
+					accessToken,
+				});
+				return {
+					conectado: true,
+					username: account.username,
+					midias,
+					erro: null,
+				};
+			} catch (error) {
+				return {
+					conectado: true,
+					username: account.username,
+					midias: [],
+					erro:
+						error instanceof Error
+							? error.message
+							: "Não consegui carregar posts, reels e stories",
+				};
+			}
 		}),
 
 	/** Automações = fluxos com gatilho do Instagram da conta. */

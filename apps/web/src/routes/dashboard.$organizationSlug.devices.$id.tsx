@@ -53,6 +53,26 @@ const statusColors: Record<string, string> = {
 	banned: "bg-red-500",
 };
 
+const statusLabels: Record<string, string> = {
+	connected: "Conectado",
+	connecting: "Conectando",
+	disconnected: "Desconectado",
+	banned: "Banido",
+	queued: "Na fila",
+	running: "Executando",
+	succeeded: "Concluído",
+	partial: "Parcial",
+	failed: "Falhou",
+	cancelled: "Cancelado",
+};
+
+const resourceLabels: Record<string, string> = {
+	contacts: "Contatos",
+	groups: "Grupos",
+	newsletters: "Canais",
+	all: "Tudo",
+};
+
 const statusVariants: Record<
 	string,
 	"default" | "secondary" | "destructive" | "outline"
@@ -72,7 +92,7 @@ function DeviceStatusBadge({ status }: { status: string }) {
 					statusColors[status] ?? "bg-gray-400",
 				)}
 			/>
-			{status}
+			{statusLabels[status] ?? status}
 		</Badge>
 	);
 }
@@ -92,7 +112,7 @@ function ProviderBadge({ provider }: { provider?: string }) {
 }
 
 function formatDate(value: string | Date | null) {
-	return value ? new Date(value).toLocaleString() : "—";
+	return value ? new Date(value).toLocaleString("pt-BR") : "—";
 }
 
 function getMetaWarnings(device: {
@@ -103,9 +123,9 @@ function getMetaWarnings(device: {
 }) {
 	if (device.provider !== "meta_cloud") return [];
 	return [
-		device.status === "disconnected" ? "Validation needed" : null,
-		!device.lastWebhookAt ? "No webhook received yet" : null,
-		device.lastError ? `Last error: ${device.lastError}` : null,
+		device.status === "disconnected" ? "Validação necessária" : null,
+		!device.lastWebhookAt ? "Nenhum webhook recebido ainda" : null,
+		device.lastError ? `Último erro: ${device.lastError}` : null,
 	].filter(Boolean) as string[];
 }
 
@@ -118,23 +138,23 @@ function SyncStatusBadge({ status }: { status: string }) {
 			: status === "failed"
 				? "destructive"
 				: "secondary";
-	return <Badge variant={variant}>{status}</Badge>;
+	return <Badge variant={variant}>{statusLabels[status] ?? status}</Badge>;
 }
 
 function syncRunSummary(status: string) {
 	switch (status) {
 		case "queued":
-			return "Queued";
+			return "Na fila";
 		case "running":
-			return "In progress (indeterminate)";
+			return "Em andamento (indeterminado)";
 		case "succeeded":
-			return "Completed";
+			return "Concluído";
 		case "partial":
-			return "Completed with errors";
+			return "Concluído com erros";
 		case "failed":
-			return "Failed";
+			return "Falhou";
 		case "cancelled":
-			return "Cancelled";
+			return "Cancelado";
 		default:
 			return status;
 	}
@@ -157,7 +177,7 @@ function ResourceSyncCard({ deviceId }: { deviceId: string }) {
 	const startSync = useMutation(
 		trpc.device.startSync.mutationOptions({
 			onSuccess: () => {
-				toast.success("Resource sync queued");
+				toast.success("Sincronização enfileirada");
 				syncStatus.refetch();
 			},
 			onError: (error) => toast.error(error.message),
@@ -177,11 +197,11 @@ function ResourceSyncCard({ deviceId }: { deviceId: string }) {
 	return (
 		<Card>
 			<CardHeader>
-				<CardTitle className="text-sm">Resource synchronization</CardTitle>
+				<CardTitle className="text-sm">Sincronização de recursos</CardTitle>
 				<p className="text-muted-foreground text-xs">
-					Queue a durable sync for resources already available to this linked
-					device. Discovery is not authoritative for every contact or
-					newsletter.
+					Enfileire uma sincronização durável dos recursos já disponíveis neste
+					dispositivo conectado. A descoberta não é definitiva para todos os
+					contatos ou canais.
 				</p>
 			</CardHeader>
 			<CardContent className="space-y-4">
@@ -192,7 +212,7 @@ function ResourceSyncCard({ deviceId }: { deviceId: string }) {
 						onClick={() => queueSync("all")}
 					>
 						<RefreshCw className="size-3.5" />
-						Sync All
+						Sincronizar tudo
 					</Button>
 					<Button
 						size="sm"
@@ -200,7 +220,7 @@ function ResourceSyncCard({ deviceId }: { deviceId: string }) {
 						disabled={startSync.isPending}
 						onClick={() => queueSync("contacts")}
 					>
-						Contacts
+						Contatos
 					</Button>
 					<Button
 						size="sm"
@@ -208,7 +228,7 @@ function ResourceSyncCard({ deviceId }: { deviceId: string }) {
 						disabled={startSync.isPending}
 						onClick={() => queueSync("groups")}
 					>
-						Groups
+						Grupos
 					</Button>
 					<Button
 						size="sm"
@@ -216,7 +236,7 @@ function ResourceSyncCard({ deviceId }: { deviceId: string }) {
 						disabled={startSync.isPending}
 						onClick={() => queueSync("newsletters")}
 					>
-						Newsletters
+						Canais
 					</Button>
 				</div>
 
@@ -224,10 +244,11 @@ function ResourceSyncCard({ deviceId }: { deviceId: string }) {
 					<div className="flex flex-wrap items-center justify-between gap-2">
 						<div>
 							<p className="font-medium text-amber-950 text-xs">
-								Repair Contacts
+								Reparar contatos
 							</p>
 							<p className="mt-1 text-amber-900 text-xs">
-								Triggers an app-state resync before refreshing contacts.
+								Dispara uma ressincronização do estado do app antes de atualizar
+								os contatos.
 							</p>
 						</div>
 						<Button
@@ -237,20 +258,22 @@ function ResourceSyncCard({ deviceId }: { deviceId: string }) {
 							disabled={startSync.isPending}
 							onClick={() => queueSync("contacts", "repair")}
 						>
-							Repair Contacts
+							Reparar contatos
 						</Button>
 					</div>
 				</div>
 
 				<div className="space-y-2">
 					<div className="flex items-center justify-between">
-						<p className="font-medium text-xs">Recent durable runs</p>
+						<p className="font-medium text-xs">Execuções recentes</p>
 						{syncStatus.isFetching && (
 							<LoaderCircle className="size-3.5 animate-spin text-muted-foreground" />
 						)}
 					</div>
 					{syncStatus.data?.length === 0 && (
-						<p className="text-muted-foreground text-xs">No sync runs yet.</p>
+						<p className="text-muted-foreground text-xs">
+							Nenhuma sincronização ainda.
+						</p>
 					)}
 					{syncStatus.data?.map((run) => {
 						return (
@@ -261,8 +284,9 @@ function ResourceSyncCard({ deviceId }: { deviceId: string }) {
 											<LoaderCircle className="size-3.5 animate-spin" />
 										)}
 										<p className="font-medium">
-											{run.resource} · {run.scopeKey === "all" ? "all" : "one"}
-											{run.mode === "repair" ? " · repair" : ""}
+											{resourceLabels[run.resource] ?? run.resource} ·{" "}
+											{run.scopeKey === "all" ? "todos" : "um"}
+											{run.mode === "repair" ? " · reparo" : ""}
 										</p>
 										<SyncStatusBadge status={run.status} />
 									</div>
@@ -271,18 +295,18 @@ function ResourceSyncCard({ deviceId }: { deviceId: string }) {
 									</p>
 								</div>
 								<p className="mt-2 text-muted-foreground">
-									Processed {run.processedCount} · Created {run.createdCount} ·
-									Updated {run.updatedCount} · Skipped {run.skippedCount} ·
-									Failed {run.failedCount}
+									Processados {run.processedCount} · Criados {run.createdCount}{" "}
+									· Atualizados {run.updatedCount} · Ignorados{" "}
+									{run.skippedCount} · Falhas {run.failedCount}
 								</p>
 								<p className="mt-1 text-muted-foreground">
-									Queued {formatDate(run.createdAt)} · Started{" "}
-									{formatDate(run.startedAt)} · Finished{" "}
+									Na fila em {formatDate(run.createdAt)} · Iniciado em{" "}
+									{formatDate(run.startedAt)} · Concluído em{" "}
 									{formatDate(run.completedAt)}
 								</p>
 								{run.lastError && (
 									<p className="mt-1 text-destructive">
-										Last error: {run.lastError}
+										Último erro: {run.lastError}
 									</p>
 								)}
 							</div>
@@ -311,24 +335,24 @@ function DeviceDeploymentAccessCard({
 	const grantAccess = useMutation(
 		trpc.tenant.grantDeviceAccess.mutationOptions({
 			onSuccess: () => {
-				toast.success("Deployment access granted");
+				toast.success("Acesso de publicação concedido");
 				grants.refetch();
 			},
 			onError: (error) =>
-				toast.error(error.message || "Failed to grant access"),
+				toast.error(error.message || "Falha ao conceder o acesso"),
 		}),
 	);
 	const revokeAccess = useMutation(
 		trpc.tenant.revokeDeviceAccess.mutationOptions({
 			onSuccess: () => {
-				toast.success("Deployment access revoked");
+				toast.success("Acesso de publicação revogado");
 				grants.refetch();
 			},
 			onError: (error) => {
 				grants.refetch();
 				toast.error(
 					error.message ||
-						"The deployment grant could not be revoked. Refresh and try again.",
+						"Não foi possível revogar o acesso de publicação. Atualize a página e tente de novo.",
 				);
 			},
 		}),
@@ -344,18 +368,19 @@ function DeviceDeploymentAccessCard({
 			<CardHeader>
 				<div className="flex items-center gap-2">
 					<ShieldCheck className="size-4" />
-					<CardTitle className="text-sm">Deployment access</CardTitle>
+					<CardTitle className="text-sm">Acesso de publicação</CardTitle>
 				</div>
 				<p className="text-muted-foreground text-xs">
-					Grant active tenant members permission to deploy flows to this
-					connection. They cannot view, configure, or manage this device.
+					Conceda aos membros ativos da organização permissão para publicar
+					fluxos nesta conexão. Eles não poderão ver, configurar nem gerenciar
+					este dispositivo.
 				</p>
 			</CardHeader>
 			<CardContent className="space-y-2">
 				{members.isLoading || grants.isLoading ? (
 					<div className="flex items-center gap-2 text-muted-foreground text-xs">
 						<LoaderCircle className="size-3.5 animate-spin" />
-						Loading members and deployment grants…
+						Carregando membros e acessos de publicação…
 					</div>
 				) : eligibleMembers && eligibleMembers.length > 0 ? (
 					eligibleMembers.map((member) => {
@@ -371,7 +396,7 @@ function DeviceDeploymentAccessCard({
 									</p>
 									<p className="truncate text-muted-foreground text-xs">
 										{member.email}
-										{member.role === "owner" ? " · Tenant owner" : ""}
+										{member.role === "owner" ? " · Dono da organização" : ""}
 									</p>
 								</div>
 								{hasGrant ? (
@@ -390,7 +415,7 @@ function DeviceDeploymentAccessCard({
 										}
 									>
 										<UserMinus className="size-3.5" />
-										Revoke deploy
+										Revogar publicação
 									</Button>
 								) : (
 									<Button
@@ -406,7 +431,7 @@ function DeviceDeploymentAccessCard({
 											})
 										}
 									>
-										Grant deploy
+										Conceder publicação
 									</Button>
 								)}
 							</div>
@@ -414,7 +439,8 @@ function DeviceDeploymentAccessCard({
 					})
 				) : (
 					<p className="text-muted-foreground text-xs">
-						No active tenant members are eligible for deployment access.
+						Nenhum membro ativo da organização está elegível para o acesso de
+						publicação.
 					</p>
 				)}
 			</CardContent>
@@ -444,7 +470,7 @@ function QrModal({
 	const pairingCodeMut = useMutation(
 		trpc.device.requestPairingCode.mutationOptions({
 			onSuccess: ({ code }) => setPairingCode(code),
-			onError: () => toast.error("Failed to request pairing code"),
+			onError: () => toast.error("Falha ao solicitar o código de pareamento"),
 		}),
 	);
 
@@ -478,23 +504,23 @@ function QrModal({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="sm:max-w-2xl">
 				<DialogHeader>
-					<DialogTitle>Connect WhatsApp</DialogTitle>
+					<DialogTitle>Conectar o WhatsApp</DialogTitle>
 					<DialogDescription>
-						Scan the QR code or request a pairing code with your country-code
-						phone number.
+						Escaneie o QR code ou solicite um código de pareamento com o número
+						com código do país.
 					</DialogDescription>
 				</DialogHeader>
 				<div className="grid gap-4 md:grid-cols-[16rem_1fr]">
 					<div className="flex flex-col items-center gap-3">
 						{qrCode ? (
-							<img src={qrCode} alt="WhatsApp QR Code" className="size-64" />
+							<img src={qrCode} alt="QR code do WhatsApp" className="size-64" />
 						) : (
 							<Skeleton className="size-64" />
 						)}
 						<DeviceStatusBadge status={status} />
 					</div>
 					<div className="flex flex-col gap-2">
-						<p className="font-medium text-sm">Pairing code</p>
+						<p className="font-medium text-sm">Código de pareamento</p>
 						<Input
 							placeholder="6281234567890"
 							value={phoneNumber}
@@ -513,7 +539,7 @@ function QrModal({
 								})
 							}
 						>
-							{pairingCodeMut.isPending ? "Requesting..." : "Get code"}
+							{pairingCodeMut.isPending ? "Solicitando..." : "Obter código"}
 						</Button>
 						{pairingCode && (
 							<div className="rounded-md border bg-muted px-3 py-2 text-center font-mono text-lg tracking-widest">
@@ -521,8 +547,8 @@ function QrModal({
 							</div>
 						)}
 						<p className="text-muted-foreground text-xs">
-							Use WhatsApp Linked Devices, choose link with phone number, then
-							enter this code.
+							No WhatsApp, em Aparelhos conectados, escolha conectar com número
+							de telefone e digite este código.
 						</p>
 					</div>
 				</div>
@@ -547,7 +573,7 @@ function DeviceDetailPage() {
 		trpc.device.connect.mutationOptions({
 			onSuccess: () => {
 				refetch();
-				toast.success("Connecting...");
+				toast.success("Conectando...");
 			},
 		}),
 	);
@@ -556,7 +582,7 @@ function DeviceDetailPage() {
 		trpc.device.disconnect.mutationOptions({
 			onSuccess: () => {
 				refetch();
-				toast.success("Disconnected");
+				toast.success("Desconectado");
 			},
 		}),
 	);
@@ -565,7 +591,7 @@ function DeviceDetailPage() {
 		trpc.device.logout.mutationOptions({
 			onSuccess: () => {
 				refetch();
-				toast.success("Logged out");
+				toast.success("Sessão encerrada");
 			},
 		}),
 	);
@@ -574,13 +600,15 @@ function DeviceDetailPage() {
 		return (
 			<div className="flex flex-col items-center gap-3 py-12">
 				<Smartphone className="size-10 text-muted-foreground/50" />
-				<p className="text-muted-foreground text-sm">Device not found</p>
+				<p className="text-muted-foreground text-sm">
+					Dispositivo não encontrado
+				</p>
 				<Link
 					to="/dashboard/$organizationSlug/devices"
 					params={{ organizationSlug: organization.slug }}
 					className="text-primary text-xs hover:underline"
 				>
-					Back to devices
+					Voltar aos dispositivos
 				</Link>
 			</div>
 		);
@@ -604,7 +632,7 @@ function DeviceDetailPage() {
 				)}
 			>
 				<ArrowLeft className="size-3.5" />
-				Devices
+				Dispositivos
 			</Link>
 
 			<div className="flex items-start justify-between">
@@ -621,7 +649,7 @@ function DeviceDetailPage() {
 						<p className="text-muted-foreground text-xs">
 							{device.displayPhoneNumber ??
 								device.phoneNumber ??
-								"No phone number"}
+								"Sem número de telefone"}
 						</p>
 						<div className="mt-1">
 							<ProviderBadge provider={device.provider} />
@@ -655,7 +683,7 @@ function DeviceDetailPage() {
 						) : (
 							<Power className="size-3.5" />
 						)}
-						{isMeta ? "Validate credentials" : "Connect"}
+						{isMeta ? "Validar credenciais" : "Conectar"}
 					</Button>
 				)}
 				{device.status !== "disconnected" && (
@@ -669,7 +697,7 @@ function DeviceDetailPage() {
 						disabled={disconnectMut.isPending}
 					>
 						<PowerOff className="size-3.5" />
-						Disconnect
+						Desconectar
 					</Button>
 				)}
 				{isMeta ? (
@@ -680,7 +708,7 @@ function DeviceDetailPage() {
 						onClick={() => setConfigureOpen(true)}
 					>
 						<Settings className="size-3.5" />
-						Configure
+						Configurar
 					</Button>
 				) : (
 					device.status === "connecting" && (
@@ -691,7 +719,7 @@ function DeviceDetailPage() {
 							onClick={() => setQrOpen(true)}
 						>
 							<QrCode className="size-3.5" />
-							Show QR
+							Mostrar QR code
 						</Button>
 					)
 				)}
@@ -703,7 +731,7 @@ function DeviceDetailPage() {
 					disabled={logoutMut.isPending}
 				>
 					<LogOut className="size-3.5" />
-					{isMeta ? "Remove credentials" : "Reset session"}
+					{isMeta ? "Remover credenciais" : "Reiniciar sessão"}
 				</Button>
 			</div>
 
@@ -721,7 +749,7 @@ function DeviceDetailPage() {
 
 			<Card>
 				<CardHeader>
-					<CardTitle className="text-sm">Device Info</CardTitle>
+					<CardTitle className="text-sm">Informações do dispositivo</CardTitle>
 				</CardHeader>
 				<CardContent>
 					<dl className="grid gap-2 text-xs">
@@ -730,19 +758,21 @@ function DeviceDetailPage() {
 							<dd className="font-mono">{device.id}</dd>
 						</div>
 						<div className="flex justify-between">
-							<dt className="text-muted-foreground">Provider</dt>
+							<dt className="text-muted-foreground">Provedor</dt>
 							<dd>
 								<ProviderBadge provider={device.provider} />
 							</dd>
 						</div>
 						<div className="flex justify-between">
-							<dt className="text-muted-foreground">Phone</dt>
+							<dt className="text-muted-foreground">Telefone</dt>
 							<dd>{device.displayPhoneNumber ?? device.phoneNumber ?? "—"}</dd>
 						</div>
 						{isMeta && (
 							<>
 								<div className="flex justify-between gap-4">
-									<dt className="text-muted-foreground">Phone Number ID</dt>
+									<dt className="text-muted-foreground">
+										ID do número de telefone
+									</dt>
 									<dd className="font-mono">{device.externalId ?? "—"}</dd>
 								</div>
 								<div className="flex justify-between gap-4">
@@ -752,19 +782,19 @@ function DeviceDetailPage() {
 									</dd>
 								</div>
 								<div className="flex justify-between gap-4">
-									<dt className="text-muted-foreground">Last connected</dt>
+									<dt className="text-muted-foreground">Última conexão</dt>
 									<dd>{formatDate(device.lastConnectedAt)}</dd>
 								</div>
 								<div className="flex justify-between gap-4">
-									<dt className="text-muted-foreground">Last webhook</dt>
+									<dt className="text-muted-foreground">Último webhook</dt>
 									<dd>{formatDate(device.lastWebhookAt)}</dd>
 								</div>
 								<div className="flex justify-between gap-4">
-									<dt className="text-muted-foreground">Status reason</dt>
+									<dt className="text-muted-foreground">Motivo do status</dt>
 									<dd>{device.statusReason ?? "—"}</dd>
 								</div>
 								<div className="flex justify-between gap-4">
-									<dt className="text-muted-foreground">Last error</dt>
+									<dt className="text-muted-foreground">Último erro</dt>
 									<dd className="max-w-lg text-right text-destructive">
 										{device.lastError ?? "—"}
 									</dd>
@@ -778,12 +808,12 @@ function DeviceDetailPage() {
 							</dd>
 						</div>
 						<div className="flex justify-between">
-							<dt className="text-muted-foreground">Added</dt>
-							<dd>{new Date(device.createdAt).toLocaleString()}</dd>
+							<dt className="text-muted-foreground">Adicionado em</dt>
+							<dd>{new Date(device.createdAt).toLocaleString("pt-BR")}</dd>
 						</div>
 						<div className="flex justify-between">
-							<dt className="text-muted-foreground">Updated</dt>
-							<dd>{new Date(device.updatedAt).toLocaleString()}</dd>
+							<dt className="text-muted-foreground">Atualizado em</dt>
+							<dd>{new Date(device.updatedAt).toLocaleString("pt-BR")}</dd>
 						</div>
 					</dl>
 				</CardContent>

@@ -60,15 +60,15 @@ function getThreadTitle(thread: ThreadRow) {
 			thread.contactNumber ??
 			thread.contactName ??
 			thread.chatJid ??
-			"Unknown chat"
+			"Conversa desconhecida"
 		);
 	}
 	if (thread.chatType === "group")
-		return thread.groupJid ?? thread.chatJid ?? "Unknown group";
+		return thread.groupJid ?? thread.chatJid ?? "Grupo desconhecido";
 	if (thread.chatType === "channel") {
-		return thread.channelJid ?? thread.chatJid ?? "Unknown channel";
+		return thread.channelJid ?? thread.chatJid ?? "Canal desconhecido";
 	}
-	return thread.chatJid ?? "Unknown broadcast";
+	return thread.chatJid ?? "Transmissão desconhecida";
 }
 
 function getThreadSubtitle(thread: ThreadRow) {
@@ -80,8 +80,10 @@ function getThreadSubtitle(thread: ThreadRow) {
 }
 
 function getThreadTypeLabel(chatType: ChatType) {
-	if (chatType === "channel") return "Newsletter";
-	return chatType[0]?.toUpperCase() + chatType.slice(1);
+	if (chatType === "channel") return "Canal";
+	if (chatType === "group") return "Grupo";
+	if (chatType === "broadcast") return "Transmissão";
+	return "Privada";
 }
 
 function getInitials(name: string | null, fallback: string | null) {
@@ -99,9 +101,12 @@ function formatTime(dateStr: string) {
 	const now = new Date();
 	const isToday = d.toDateString() === now.toDateString();
 	if (isToday) {
-		return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+		return d.toLocaleTimeString("pt-BR", {
+			hour: "2-digit",
+			minute: "2-digit",
+		});
 	}
-	return d.toLocaleDateString([], { month: "short", day: "numeric" });
+	return d.toLocaleDateString("pt-BR", { month: "short", day: "numeric" });
 }
 
 type DeliveryStatusInput = {
@@ -115,13 +120,13 @@ type DeliveryStatusInput = {
 
 function getDeliveryStatusLabel(message: DeliveryStatusInput) {
 	if (message.direction !== "outbound") return null;
-	if (message.error || message.deliveryStatus === "failed") return "Failed";
-	if (message.readAt || message.deliveryStatus === "read") return "Read";
+	if (message.error || message.deliveryStatus === "failed") return "Falhou";
+	if (message.readAt || message.deliveryStatus === "read") return "Lida";
 	if (message.deliveredAt || message.deliveryStatus === "delivered") {
-		return "Delivered";
+		return "Entregue";
 	}
-	if (message.sentAt || message.deliveryStatus === "sent") return "Sent";
-	if (message.deliveryStatus === "accepted") return "Accepted";
+	if (message.sentAt || message.deliveryStatus === "sent") return "Enviada";
+	if (message.deliveryStatus === "accepted") return "Aceita";
 	return message.deliveryStatus ?? null;
 }
 
@@ -166,7 +171,7 @@ function MessageContent({ message }: { message: MessageContentInput }) {
 			<div className="space-y-1">
 				<img
 					src={mediaUrl}
-					alt={media?.fileName ?? "WhatsApp image"}
+					alt={media?.fileName ?? "Imagem do WhatsApp"}
 					className="max-h-64 rounded-lg object-cover"
 				/>
 				{message.text && <p className="whitespace-pre-wrap">{message.text}</p>}
@@ -198,7 +203,7 @@ function MessageContent({ message }: { message: MessageContentInput }) {
 				rel="noreferrer"
 				className="font-medium underline underline-offset-2"
 			>
-				{media?.fileName ?? message.text ?? "Download document"}
+				{media?.fileName ?? message.text ?? "Baixar documento"}
 			</a>
 		);
 	}
@@ -239,9 +244,9 @@ function ThreadList({
 			<div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
 				<MessageSquare className="size-10 text-muted-foreground/40" />
 				<div>
-					<p className="font-medium text-sm">No conversations yet</p>
+					<p className="font-medium text-sm">Nenhuma conversa ainda</p>
 					<p className="text-muted-foreground text-xs">
-						Incoming WhatsApp messages will appear here.
+						As mensagens recebidas do WhatsApp aparecerão aqui.
 					</p>
 				</div>
 			</div>
@@ -253,19 +258,20 @@ function ThreadList({
 			<div className="space-y-3 border-b p-4">
 				<div className="flex items-center justify-between gap-3">
 					<div>
-						<p className="font-semibold text-sm">Conversations</p>
+						<p className="font-semibold text-sm">Conversas</p>
 						<p className="text-muted-foreground text-xs">
-							{threads.length} active threads
+							{threads.length} conversa{threads.length === 1 ? "" : "s"} ativa
+							{threads.length === 1 ? "" : "s"}
 						</p>
 					</div>
 					<Badge variant="secondary" className="h-5 px-2 text-[10px]">
-						Live
+						Ao vivo
 					</Badge>
 				</div>
 				<div className="relative">
 					<Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
 					<Input
-						placeholder="Search conversations..."
+						placeholder="Buscar conversas..."
 						value={search}
 						onChange={(e) => setSearch(e.target.value)}
 						className="h-8 pl-8 text-xs"
@@ -300,7 +306,7 @@ function ThreadList({
 								</span>
 								<span className="flex items-center justify-between gap-2">
 									<span className="truncate text-muted-foreground">
-										{thread.lastMessageText ?? "No messages"}
+										{thread.lastMessageText ?? "Sem mensagens"}
 									</span>
 									{thread.unreadCount > 0 && (
 										<Badge className="h-4 min-w-4 px-1 text-[9px]">
@@ -333,7 +339,7 @@ function ThreadHeader({ thread }: { thread: ThreadRow }) {
 					</p>
 				</div>
 			</div>
-			<Button variant="ghost" size="icon-sm" aria-label="Thread actions">
+			<Button variant="ghost" size="icon-sm" aria-label="Ações da conversa">
 				<MoreHorizontal className="size-4" />
 			</Button>
 		</div>
@@ -362,9 +368,9 @@ function ThreadView({ thread }: { thread: ThreadRow }) {
 			<div className="flex flex-1 items-center justify-center p-8 text-center">
 				<div>
 					<MessageSquare className="mx-auto mb-3 size-10 text-muted-foreground/30" />
-					<p className="font-medium text-sm">No messages yet</p>
+					<p className="font-medium text-sm">Nenhuma mensagem ainda</p>
 					<p className="text-muted-foreground text-xs">
-						This thread is ready for the first message.
+						Esta conversa está pronta para a primeira mensagem.
 					</p>
 				</div>
 			</div>
@@ -432,14 +438,14 @@ function ThreadDetails({ thread }: { thread: ThreadRow }) {
 				: Inbox;
 	const details = [
 		{
-			label: "Type",
+			label: "Tipo",
 			value: getThreadTypeLabel(thread.chatType),
 			icon: ChatIcon,
 		},
 		{ label: "JID", value: getThreadSubtitle(thread) ?? "-", icon: Inbox },
-		{ label: "Device", value: thread.deviceId, icon: Smartphone },
+		{ label: "Dispositivo", value: thread.deviceId, icon: Smartphone },
 		{
-			label: "Last message",
+			label: "Última mensagem",
 			value: formatTime(thread.lastMessageAt),
 			icon: Clock3,
 		},
@@ -448,7 +454,7 @@ function ThreadDetails({ thread }: { thread: ThreadRow }) {
 	return (
 		<Card className="h-full rounded-none border-0 bg-card/80 py-0 ring-0">
 			<CardHeader className="border-b px-4 py-4">
-				<CardTitle className="text-sm">Thread details</CardTitle>
+				<CardTitle className="text-sm">Detalhes da conversa</CardTitle>
 			</CardHeader>
 			<CardContent className="space-y-4 p-4">
 				<div className="flex flex-col items-center rounded-xl border bg-background p-4 text-center">
@@ -457,7 +463,7 @@ function ThreadDetails({ thread }: { thread: ThreadRow }) {
 					</div>
 					<p className="font-semibold text-sm">{getThreadTitle(thread)}</p>
 					<p className="text-muted-foreground text-xs">
-						WhatsApp {getThreadTypeLabel(thread.chatType).toLowerCase()}
+						{getThreadTypeLabel(thread.chatType)} do WhatsApp
 					</p>
 				</div>
 
@@ -484,7 +490,7 @@ function ThreadDetails({ thread }: { thread: ThreadRow }) {
 					className="w-full justify-start text-xs"
 				>
 					<CheckCheck className="size-3.5" />
-					Marked as read
+					Marcada como lida
 				</Button>
 			</CardContent>
 		</Card>
@@ -498,9 +504,9 @@ function EmptyThread() {
 				<MessageSquare className="size-6 text-muted-foreground/50" />
 			</div>
 			<div>
-				<p className="font-medium text-sm">Select a conversation</p>
+				<p className="font-medium text-sm">Selecione uma conversa</p>
 				<p className="max-w-xs text-muted-foreground text-xs">
-					Open a thread to read messages and inspect contact metadata.
+					Abra uma conversa para ler as mensagens e ver os dados do contato.
 				</p>
 			</div>
 		</div>
@@ -530,26 +536,27 @@ function InboxPage() {
 			<div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b bg-background px-4 md:px-5">
 				<div>
 					<div className="flex items-center gap-2">
-						<h1 className="font-semibold text-sm">Inbox</h1>
+						<h1 className="font-semibold text-sm">Caixa de entrada</h1>
 						<Badge variant="outline" className="h-5 px-2 text-[10px]">
 							{typedThreads.reduce(
 								(total, thread) => total + thread.unreadCount,
 								0,
 							)}{" "}
-							unread
+							não lidas
 						</Badge>
 					</div>
 					<p className="text-muted-foreground text-xs">
-						Monitor WhatsApp conversations captured from connected devices.
+						Acompanhe as conversas do WhatsApp capturadas dos dispositivos
+						conectados.
 					</p>
 				</div>
 				<Tabs defaultValue="all">
 					<TabsList className="hidden h-8 md:inline-flex">
 						<TabsTrigger value="all" className="px-3 text-xs">
-							All
+							Todas
 						</TabsTrigger>
 						<TabsTrigger value="unread" className="px-3 text-xs">
-							Unread
+							Não lidas
 						</TabsTrigger>
 					</TabsList>
 				</Tabs>
@@ -584,7 +591,7 @@ function InboxPage() {
 						<ThreadDetails thread={selectedThread} />
 					) : (
 						<div className="flex h-full items-center justify-center p-6 text-center text-muted-foreground text-xs">
-							Contact details appear after selecting a thread.
+							Os detalhes do contato aparecem depois de selecionar uma conversa.
 						</div>
 					)}
 				</div>

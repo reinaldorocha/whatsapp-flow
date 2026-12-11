@@ -29,20 +29,21 @@ export const Route = createFileRoute("/dashboard/$organizationSlug/")({
 const sections = [
 	{
 		icon: Smartphone,
-		title: "Devices",
-		description: "Register WhatsApp sessions and monitor connection status.",
+		title: "Dispositivos",
+		description:
+			"Cadastre sessões do WhatsApp e acompanhe o status da conexão.",
 		to: "/dashboard/$organizationSlug/devices",
 	},
 	{
 		icon: MessageSquare,
-		title: "Flows",
-		description: "Compose triggers, messages, logic, and actions.",
+		title: "Fluxos",
+		description: "Monte gatilhos, mensagens, lógica e ações.",
 		to: "/dashboard/$organizationSlug/flows",
 	},
 	{
 		icon: Activity,
-		title: "Logs",
-		description: "Review executions and delivery behavior.",
+		title: "Registros",
+		description: "Revise as execuções e o comportamento das entregas.",
 		to: "/dashboard/$organizationSlug/logs",
 	},
 ] as const;
@@ -55,9 +56,9 @@ function DashboardOverview() {
 	return (
 		<div className="space-y-6">
 			<div className="space-y-1">
-				<h2 className="font-semibold text-2xl tracking-tight">Overview</h2>
+				<h2 className="font-semibold text-2xl tracking-tight">Visão geral</h2>
 				<p className="text-muted-foreground text-sm">
-					Manage your WhatsApp automation workspace.
+					Gerencie seu espaço de trabalho de automações do WhatsApp.
 				</p>
 			</div>
 
@@ -87,15 +88,15 @@ function DashboardOverview() {
 					<CardHeader>
 						<CardTitle className="flex items-center gap-2 text-base">
 							<Bot className="size-4 text-primary" />
-							Build WhatsApp automations visually
+							Crie automações do WhatsApp visualmente
 						</CardTitle>
 						<CardDescription>
-							Connect a device, design the flow with nodes, then deploy it to
-							handle incoming messages.
+							Conecte um dispositivo, desenhe o fluxo com blocos e publique para
+							tratar as mensagens recebidas.
 						</CardDescription>
 						<CardAction>
 							<Badge variant="secondary" className="text-xs">
-								Ready
+								Pronto
 							</Badge>
 						</CardAction>
 					</CardHeader>
@@ -106,7 +107,7 @@ function DashboardOverview() {
 							className={cn(buttonVariants({ size: "sm" }))}
 						>
 							<Plus className="size-3.5" />
-							Create Flow
+							Criar fluxo
 						</Link>
 						<Link
 							to="/dashboard/$organizationSlug/devices"
@@ -114,7 +115,7 @@ function DashboardOverview() {
 							className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
 						>
 							<Smartphone className="size-3.5" />
-							Connect Device
+							Conectar dispositivo
 						</Link>
 					</CardContent>
 				</Card>
@@ -123,9 +124,9 @@ function DashboardOverview() {
 					<CardHeader>
 						<CardTitle className="flex items-center gap-2 text-base">
 							<Activity className="size-4 text-primary" />
-							Server status
+							Status do servidor
 						</CardTitle>
-						<CardDescription>Current API health response.</CardDescription>
+						<CardDescription>Resposta atual de saúde da API.</CardDescription>
 					</CardHeader>
 					<CardContent className="space-y-3">
 						<div className="border bg-muted/30 px-3 py-2">
@@ -136,7 +137,7 @@ function DashboardOverview() {
 							params={{ organizationSlug: organization.slug }}
 							className="inline-flex items-center gap-1 text-muted-foreground text-sm hover:text-foreground"
 						>
-							View runtime logs
+							Ver registros de execução
 							<ArrowRight className="size-3.5" />
 						</Link>
 					</CardContent>

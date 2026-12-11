@@ -42,7 +42,7 @@ function NewslettersPage() {
 		trpc.channel.syncOne.mutationOptions({
 			onSuccess: (result) => {
 				trackSyncCompletion(result);
-				toast.success("Newsletter sync queued");
+				toast.success("Sincronização do canal enfileirada");
 			},
 			onError: (error) => toast.error(error.message),
 		}),
@@ -51,7 +51,7 @@ function NewslettersPage() {
 	const columns = [
 		{
 			key: "name",
-			header: "Newsletter Name",
+			header: "Nome do canal",
 			cell: (row: (typeof newsletters)[0]) => (
 				<div className="flex flex-col">
 					<span className="font-medium text-xs">{row.name}</span>
@@ -65,7 +65,7 @@ function NewslettersPage() {
 		},
 		{
 			key: "subscribers",
-			header: "Subscribers",
+			header: "Inscritos",
 			cell: (row: (typeof newsletters)[0]) => (
 				<span className="text-xs">{row.subscribersCount}</span>
 			),
@@ -81,22 +81,26 @@ function NewslettersPage() {
 		},
 		{
 			key: "verification",
-			header: "Verification",
+			header: "Verificação",
 			cell: (row: (typeof newsletters)[0]) => (
 				<Badge variant="outline" className="h-4 px-1 text-[9px]">
-					{row.verificationStatus ?? "UNVERIFIED"}
+					{row.verificationStatus === "VERIFIED"
+						? "Verificado"
+						: row.verificationStatus
+							? row.verificationStatus
+							: "Não verificado"}
 				</Badge>
 			),
 		},
 		{
 			key: "isSubscribed",
-			header: "Subscribed",
+			header: "Inscrito",
 			cell: (row: (typeof newsletters)[0]) => (
 				<Badge
 					variant={row.isSubscribed ? "default" : "secondary"}
 					className="h-4 px-1 text-[9px]"
 				>
-					{row.isSubscribed ? "✓" : "Left"}
+					{row.isSubscribed ? "✓" : "Saiu"}
 				</Badge>
 			),
 		},
@@ -122,7 +126,7 @@ function NewslettersPage() {
 								onClick={() => syncOneMut.mutate({ id: row.id })}
 							>
 								<RefreshCw className="size-3.5" />
-								Refresh from WhatsApp
+								Atualizar pelo WhatsApp
 							</DropdownMenuItem>
 						</DropdownMenuContent>
 					</DropdownMenu>
@@ -135,9 +139,10 @@ function NewslettersPage() {
 		<div className="flex flex-col gap-4 p-4">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div>
-					<h1 className="font-semibold text-base">Newsletters</h1>
+					<h1 className="font-semibold text-base">Canais</h1>
 					<p className="text-muted-foreground text-xs">
-						{newsletters.length} newsletters · synced from your WhatsApp devices
+						{newsletters.length} canal{newsletters.length === 1 ? "" : "is"} ·
+						sincronizados dos seus dispositivos do WhatsApp
 					</p>
 				</div>
 				<ResourceSyncControls devices={devices} resource="newsletters" />
@@ -147,7 +152,7 @@ function NewslettersPage() {
 				<Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
 				<Input
 					className="h-8 pl-8 text-xs"
-					placeholder="Search newsletters..."
+					placeholder="Buscar canais..."
 					value={search}
 					onChange={(e) => setSearch(e.target.value)}
 				/>
@@ -158,8 +163,8 @@ function NewslettersPage() {
 					<Megaphone className="size-8 opacity-30" />
 					<p className="text-xs">
 						{search
-							? "No newsletters found"
-							: "No newsletters yet — connect a device to sync"}
+							? "Nenhum canal encontrado"
+							: "Nenhum canal ainda — conecte um dispositivo para sincronizar"}
 					</p>
 				</div>
 			) : (

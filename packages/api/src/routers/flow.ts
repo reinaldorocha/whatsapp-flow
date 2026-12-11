@@ -21,6 +21,7 @@ import {
 	WEBHOOK_AUTH_SECRET_KEY,
 } from "../engine/flow-node-secrets";
 import { organizationPermissionProcedure, router } from "../index";
+import { getInstagramBranchOptions } from "../instagram/node-actions";
 
 const jsonSchema = z.unknown();
 
@@ -154,6 +155,25 @@ function getTriggerPayload(nodes: FlowNode[]) {
 						typeof data.postId === "string" && data.postId.trim()
 							? data.postId.trim()
 							: null,
+					postIds: [
+						...new Set(
+							[
+								...(Array.isArray(data.postIds) ? data.postIds : []),
+								...(typeof data.postId === "string" && data.postId.trim()
+									? [data.postId]
+									: []),
+							]
+								.map((item) => String(item).trim())
+								.filter(Boolean),
+						),
+					],
+					tagNames: [
+						...new Set(
+							(Array.isArray(data.tagNames) ? data.tagNames : [])
+								.map((item) => String(item).trim())
+								.filter(Boolean),
+						),
+					],
 				},
 			};
 		default:
@@ -654,7 +674,9 @@ function isInteractiveNode(type: string | undefined) {
 		type === "send-button" ||
 		type === "send-list" ||
 		type === "send-quick-reply" ||
-		type === "send-poll"
+		type === "send-poll" ||
+		type === "ig-button-message" ||
+		type === "ig-quick-replies"
 	);
 }
 
@@ -663,6 +685,11 @@ type InteractiveOption = { id?: unknown; text?: unknown };
 function getInteractiveOptions(node: FlowNode): InteractiveOption[] {
 	if (!isInteractiveNode(node.type)) return [];
 	const data = node.data ?? {};
+	if (node.type === "ig-button-message" || node.type === "ig-quick-replies") {
+		return getInstagramBranchOptions(node.type, data, node.id).map(
+			(option) => ({ id: option.id, text: option.text }),
+		);
+	}
 	if (node.type === "send-list") {
 		const sections = Array.isArray(data.sections) ? data.sections : [];
 		return sections.flatMap((section) => {
@@ -799,6 +826,8 @@ export function validateFlowGraphDiagnostics(
 
 		const expectedHandles = [...new Set(getInteractiveOptionHandles(node))];
 		if (expectedHandles.length === 0) {
+			// Botão só de link não ramifica nem aguarda resposta.
+			if (node.type === "ig-button-message") continue;
 			diagnostics.push({
 				issueCode: "interactive_missing_options",
 				message: `O bloco ${node.type} precisa de pelo menos uma opção`,
@@ -1022,6 +1051,104 @@ export function validateFlowGraph(nodes: FlowNode[], edges: FlowEdge[]) {
 				if (!nonEmpty(data.igMediaUrl))
 					return "O bloco Enviar mídia (Instagram) precisa da URL da mídia";
 				break;
+			case "ig-private-reply":
+				if (!nonEmpty(data.igText))
+					return "O bloco Responder no privado (Instagram) precisa do texto";
+				break;
+			case "ig-public-reply": {
+				const texts = Array.isArray(data.igPublicReplies)
+					? data.igPublicReplies.filter((item) => nonEmpty(item))
+					: [];
+				if (!texts.length && !nonEmpty(data.igText))
+					return "O bloco Resposta pública (Instagram) precisa de pelo menos um texto";
+				break;
+			}
+			case "ig-button-message": {
+				if (!nonEmpty(data.igText))
+					return "O bloco Botão/link/payload (Instagram) precisa do texto";
+				const buttons = Array.isArray(data.igButtons) ? data.igButtons : [];
+				if (!buttons.length)
+					return "O bloco Botão/link/payload (Instagram) precisa de pelo menos um botão";
+				if (buttons.length > 3)
+					return "O bloco Botão/link/payload (Instagram) aceita no máximo 3 botões";
+				const payloads = new Set<string>();
+				for (const value of buttons) {
+					const button = (value ?? {}) as Record<string, unknown>;
+					if (!nonEmpty(button.title))
+						return "Cada botão do Instagram precisa de um rótulo";
+					if (String(button.title).trim().length > 20)
+						return "O rótulo do botão do Instagram deve ter no máximo 20 caracteres";
+					if (button.kind === "postback") {
+						if (!nonEmpty(button.payload))
+							return "Botão de payload do Instagram precisa do payload";
+						const payload = String(button.payload).trim();
+						if (payloads.has(payload))
+							return "Os payloads dos botões do Instagram devem ser únicos";
+						payloads.add(payload);
+					} else if (!nonEmpty(button.url)) {
+						return "Botão de link do Instagram precisa da URL";
+					}
+				}
+				break;
+			}
+			case "ig-quick-replies": {
+				if (!nonEmpty(data.igText))
+					return "O bloco Respostas rápidas (Instagram) precisa do texto";
+				const replies = Array.isArray(data.igQuickReplies)
+					? data.igQuickReplies
+					: [];
+				if (!replies.length)
+					return "O bloco Respostas rápidas (Instagram) precisa de pelo menos uma resposta";
+				if (replies.length > 13)
+					return "O bloco Respostas rápidas (Instagram) aceita no máximo 13 respostas";
+				const payloads = new Set<string>();
+				for (const value of replies) {
+					const reply = (value ?? {}) as Record<string, unknown>;
+					if (!nonEmpty(reply.title))
+						return "Cada resposta rápida do Instagram precisa de um rótulo";
+					if (String(reply.title).trim().length > 20)
+						return "O rótulo da resposta rápida do Instagram deve ter no máximo 20 caracteres";
+					const payload = nonEmpty(reply.payload)
+						? String(reply.payload).trim()
+						: String(reply.title).trim();
+					if (payloads.has(payload))
+						return "Os payloads das respostas rápidas do Instagram devem ser únicos";
+					payloads.add(payload);
+				}
+				break;
+			}
+			case "ig-link":
+				if (!nonEmpty(data.igText))
+					return "O bloco Link (Instagram) precisa do texto";
+				if (!nonEmpty(data.igButtonLabel))
+					return "O bloco Link (Instagram) precisa do rótulo do botão";
+				if (!nonEmpty(data.igButtonUrl))
+					return "O bloco Link (Instagram) precisa da URL";
+				break;
+			case "ig-send-reaction":
+				break;
+			case "ig-connect-flow":
+				if (!nonEmpty(data.igTargetFlowId))
+					return "O bloco Conectar automação precisa do fluxo de destino";
+				break;
+			case "delay": {
+				if (data.delayMode === "random") {
+					const min = Number(data.delayMin ?? 0);
+					const max = Number(data.delayMax ?? 0);
+					if (
+						!Number.isFinite(min) ||
+						!Number.isFinite(max) ||
+						min < 0 ||
+						max < min
+					)
+						return "O bloco Aguardar aleatório precisa de mínimo e máximo válidos (máximo maior ou igual ao mínimo)";
+				} else if (data.delayMode === "fixed" && data.delayValue != null) {
+					const value = Number(data.delayValue);
+					if (!Number.isFinite(value) || value < 0)
+						return "O bloco Aguardar precisa de um tempo válido";
+				}
+				break;
+			}
 			case "ig-follower-condition":
 				if (
 					!edges.some(
@@ -1107,9 +1234,12 @@ export const flowRouter = router({
 					deviceName: device.name,
 					ownerName: user.name,
 					ownerEmail: user.email,
+					// 'owner' is not a flow_access_capability enum value (only
+					// 'viewer'/'editor' are grantable), so cast to text first;
+					// coalesce(enum, 'owner') makes Postgres reject the query.
 					accessCapability: sql<
 						"owner" | "editor" | "viewer"
-					>`coalesce(${flowAccessGrant.capability}, 'owner')`,
+					>`coalesce(${flowAccessGrant.capability}::text, 'owner')`,
 					createdAt: flow.createdAt,
 					updatedAt: flow.updatedAt,
 				})

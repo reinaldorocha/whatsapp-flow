@@ -37,7 +37,7 @@ import {
 const APP_SETTINGS_ID = "global";
 const DEFAULT_BRANDING = {
 	appName: "WhatsApp Flow",
-	appTagline: "Automation builder",
+	appTagline: "Editor de automações",
 	logoUrl: null,
 	faviconUrl: null,
 	primaryColor: null,

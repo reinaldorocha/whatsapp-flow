@@ -1,4 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { makeCurrentUser, makeSession } from "../test/helpers";
 
 process.env.DATABASE_URL ??= "postgres://user:pass@localhost:5432/test";
@@ -133,6 +135,20 @@ function triggerNode() {
 }
 
 describe("flow ownership provenance", () => {
+	test("casts the grant capability to text before coalescing with 'owner'", async () => {
+		// Regression: 'owner' is not a flow_access_capability enum value, so
+		// coalesce(capability, 'owner') made Postgres reject flow.list (500).
+		const { caller, selections } = createCaller([[makeCurrentUser()], []]);
+
+		await caller.list({ tenantId: "tenant-1" });
+
+		const accessCapability = selections[4]?.accessCapability as SQL;
+		const { sql } = new PgDialect().sqlToQuery(accessCapability);
+		expect(sql).toBe(
+			`coalesce("flow_access_grant"."capability"::text, 'owner')`,
+		);
+	});
+
 	test("includes only owner display metadata in accessible flow listings", async () => {
 		const { caller, selections } = createCaller([
 			[makeCurrentUser()],
@@ -760,5 +776,158 @@ describe("validateFlowGraph Instagram", () => {
 				],
 			),
 		).toContain("saída falsa");
+	});
+});
+
+describe("validação dos blocos novos do Instagram", () => {
+	const igTrigger = {
+		id: "trigger",
+		type: "trigger",
+		data: {
+			triggerKind: "instagram_comment",
+			keywords: ["eu quero"],
+			matchType: "contains",
+		},
+	};
+	const endNode = { id: "end", type: "end", data: {} };
+
+	test("aceita fluxo completo com os blocos importados", () => {
+		const nodes = [
+			igTrigger,
+			{
+				id: "pub",
+				type: "ig-public-reply",
+				data: { igPublicReplies: ["Te chamei na DM!", "Olha o privado"] },
+			},
+			{ id: "priv", type: "ig-private-reply", data: { igText: "Oi!" } },
+			{
+				id: "qr",
+				type: "ig-quick-replies",
+				data: {
+					igText: "Quer?",
+					igQuickReplies: [
+						{ id: "1", title: "Sim", payload: "sim" },
+						{ id: "2", title: "Não", payload: "nao" },
+					],
+				},
+			},
+			{
+				id: "link",
+				type: "ig-link",
+				data: {
+					igText: "Aqui",
+					igButtonLabel: "Abrir",
+					igButtonUrl: "https://exemplo",
+				},
+			},
+			{
+				id: "esperar",
+				type: "delay",
+				data: { delayMode: "random", delayMin: 5, delayMax: 15 },
+			},
+			endNode,
+		];
+		const edges = [
+			{ source: "trigger", target: "pub" },
+			{ source: "pub", target: "priv" },
+			{ source: "priv", target: "qr" },
+			{ source: "qr", target: "link", sourceHandle: "option:sim" },
+			{ source: "qr", target: "esperar", sourceHandle: "option:nao" },
+			{ source: "link", target: "end" },
+			{ source: "esperar", target: "end" },
+		];
+		expect(validateFlowGraph(nodes, edges)).toBeNull();
+	});
+
+	test("exige saída conectada para cada payload/resposta rápida", () => {
+		const nodes = [
+			igTrigger,
+			{
+				id: "btn",
+				type: "ig-button-message",
+				data: {
+					igText: "Escolha",
+					igButtons: [
+						{ id: "1", title: "Quero", kind: "postback", payload: "quero" },
+					],
+				},
+			},
+			endNode,
+		];
+		const semSaida = validateFlowGraph(nodes, [
+			{ source: "trigger", target: "btn" },
+		]);
+		expect(semSaida).toContain("saída conectada");
+		// Botão só de link não precisa de saída de opção.
+		const soLink = [
+			igTrigger,
+			{
+				id: "btn",
+				type: "ig-button-message",
+				data: {
+					igText: "Oi",
+					igButtons: [
+						{ id: "1", title: "Abrir", kind: "web_url", url: "https://x" },
+					],
+				},
+			},
+			endNode,
+		];
+		expect(
+			validateFlowGraph(soLink, [
+				{ source: "trigger", target: "btn" },
+				{ source: "btn", target: "end" },
+			]),
+		).toBeNull();
+	});
+
+	test("valida payloads únicos, destino do conectar e delay aleatório", () => {
+		const edges = [
+			{ source: "trigger", target: "n" },
+			{ source: "n", target: "end" },
+		];
+		expect(
+			validateFlowGraph(
+				[
+					igTrigger,
+					{
+						id: "n",
+						type: "ig-quick-replies",
+						data: {
+							igText: "Quer?",
+							igQuickReplies: [
+								{ id: "1", title: "Sim", payload: "x" },
+								{ id: "2", title: "Não", payload: "x" },
+							],
+						},
+					},
+					endNode,
+				],
+				[
+					{ source: "trigger", target: "n" },
+					{ source: "n", target: "end", sourceHandle: "option:x" },
+				],
+			),
+		).toContain("únicos");
+		expect(
+			validateFlowGraph(
+				[igTrigger, { id: "n", type: "ig-connect-flow", data: {} }, endNode],
+				edges,
+			),
+		).toContain("fluxo de destino");
+		expect(
+			validateFlowGraph(
+				[
+					igTrigger,
+					{
+						id: "n",
+						type: "delay",
+						data: { delayMode: "random", delayMin: 20, delayMax: 5 },
+					},
+					endNode,
+				],
+				edges,
+			),
+		).toContain("Aguardar aleatório");
 	});
 });

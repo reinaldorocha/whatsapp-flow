@@ -28,7 +28,7 @@ export function useActiveOrganization() {
 	const organization = useContext(ActiveOrganizationContext);
 	if (!organization) {
 		throw new Error(
-			"useActiveOrganization must be used within an ActiveOrganizationProvider",
+			"useActiveOrganization deve ser usado dentro de um ActiveOrganizationProvider",
 		);
 	}
 	return organization;

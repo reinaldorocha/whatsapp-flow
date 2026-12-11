@@ -18,14 +18,14 @@ function NewFlowPage() {
 	const createMut = useMutation(
 		trpc.flow.create.mutationOptions({
 			onSuccess: (data) => {
-				toast.success("Flow created");
+				toast.success("Fluxo criado");
 				navigate({
 					to: "/dashboard/$organizationSlug/flows/$flowId",
 					params: { organizationSlug: organization.slug, flowId: data.id },
 				});
 			},
 			onError: () => {
-				toast.error("Failed to create flow");
+				toast.error("Falha ao criar o fluxo");
 				navigate({
 					to: "/dashboard/$organizationSlug/flows",
 					params: { organizationSlug: organization.slug },
@@ -35,14 +35,14 @@ function NewFlowPage() {
 	);
 
 	useEffect(() => {
-		createMut.mutate({ name: "Untitled Flow", tenantId: organization.id });
+		createMut.mutate({ name: "Fluxo sem título", tenantId: organization.id });
 	}, [createMut.mutate, organization.id]);
 
 	return (
 		<div className="flex items-center justify-center py-20">
 			<div className="flex flex-col items-center gap-3">
 				<Loader2 className="size-8 animate-spin text-muted-foreground" />
-				<p className="text-muted-foreground text-sm">Creating flow...</p>
+				<p className="text-muted-foreground text-sm">Criando fluxo...</p>
 			</div>
 		</div>
 	);

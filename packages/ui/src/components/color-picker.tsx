@@ -459,7 +459,7 @@ export function ColorPicker({
 							size="icon"
 							onClick={pickFromScreen}
 							disabled={typeof window === "undefined" || !window.EyeDropper}
-							title="Eyedropper"
+							title="Conta-gotas"
 						>
 							<Pipette className="h-4 w-4" />
 						</Button>
@@ -490,6 +490,7 @@ export function ColorPicker({
 						/>
 
 						<Select
+							items={{ hex: "Hex", rgb: "RGB", hsl: "HSL" }}
 							value={format}
 							onValueChange={(value) => setFormat(value as PickerFormat)}
 						>
@@ -519,7 +520,7 @@ export function ColorPicker({
 									setAlpha(showAlpha ? parsedSwatch.a : 1);
 									emit(next, showAlpha ? parsedSwatch.a : 1);
 								}}
-								aria-label={`Select ${swatch}`}
+								aria-label={`Selecionar ${swatch}`}
 							/>
 						))}
 					</div>

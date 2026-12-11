@@ -17,7 +17,7 @@ export const queryClient = new QueryClient({
 		onError: (error, query) => {
 			toast.error(error.message, {
 				action: {
-					label: "retry",
+					label: "tentar de novo",
 					onClick: query.invalidate,
 				},
 			});
@@ -68,7 +68,7 @@ export const getRouter = () => {
 		defaultPreloadStaleTime: 0,
 		context: { trpc, queryClient },
 		defaultPendingComponent: () => <Loader />,
-		defaultNotFoundComponent: () => <div>Not Found</div>,
+		defaultNotFoundComponent: () => <div>Página não encontrada</div>,
 		Wrap: ({ children }) => (
 			<TRPCProvider trpcClient={trpcClient} queryClient={queryClient}>
 				{children}

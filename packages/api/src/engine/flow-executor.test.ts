@@ -59,6 +59,7 @@ const {
 	getInteractiveWaitSnapshotTargets,
 	getWaitingBranchMissingError,
 	parseInteractiveWaitContext,
+	resolveDelaySeconds,
 	resolveInteractiveReply,
 	resolveInteractiveWaitReply,
 } = await import("./flow-executor");
@@ -433,5 +434,108 @@ describe("flow session claim outcomes", () => {
 				continuationJobId: "continue_job_2",
 			})?.expectedClaimJobId,
 		).toBe("continue_job_1");
+	});
+});
+
+describe("opções de ramificação do Instagram", () => {
+	test("botão de payload e resposta rápida viram opções pelo payload", () => {
+		expect(
+			getInteractiveOptions({
+				id: "botoes",
+				type: "ig-button-message",
+				data: {
+					igButtons: [
+						{ id: "1", title: "Quero", kind: "postback", payload: "quero" },
+						{ id: "2", title: "Site", kind: "web_url", url: "https://x" },
+					],
+				},
+			}),
+		).toEqual([
+			{ handle: "option:quero", id: "quero", text: "Quero", index: 1 },
+		]);
+		expect(
+			getInteractiveOptions({
+				id: "qr",
+				type: "ig-quick-replies",
+				data: {
+					igQuickReplies: [
+						{ id: "1", title: "Sim", payload: "sim" },
+						{ id: "2", title: "Não", payload: "nao" },
+					],
+				},
+			}).map((option) => option.handle),
+		).toEqual(["option:sim", "option:nao"]);
+		// Payload do webhook resolve para a opção (retomada de sessão).
+		expect(
+			resolveInteractiveReply(
+				{
+					id: "qr",
+					type: "ig-quick-replies",
+					data: {
+						igQuickReplies: [{ id: "1", title: "Sim", payload: "sim" }],
+					},
+				},
+				"sim",
+			)?.handle,
+		).toBe("option:sim");
+	});
+
+	test("portão de seguidor só ramifica com texto configurado", () => {
+		expect(
+			getInteractiveOptions({
+				id: "cond",
+				type: "ig-follower-condition",
+				data: {},
+			}),
+		).toEqual([]);
+		expect(
+			getInteractiveOptions({
+				id: "cond",
+				type: "ig-follower-condition",
+				data: { igGateText: "Siga o perfil" },
+			}),
+		).toEqual([
+			{
+				handle: "option:ig_follow_check:cond",
+				id: "ig_follow_check:cond",
+				text: "✅ Já Segui",
+				index: 1,
+			},
+		]);
+	});
+});
+
+describe("esperar com opções do UaiFlow", () => {
+	test("legado, fixo com unidade e aleatório entre min/max", () => {
+		expect(resolveDelaySeconds({ delaySeconds: 30 })).toBe(30);
+		expect(
+			resolveDelaySeconds({
+				delayMode: "fixed",
+				delayValue: 2,
+				delayUnit: "minutes",
+			}),
+		).toBe(120);
+		expect(
+			resolveDelaySeconds(
+				{
+					delayMode: "random",
+					delayMin: 5,
+					delayMax: 15,
+					delayUnit: "seconds",
+				},
+				() => 0,
+			),
+		).toBe(5);
+		expect(
+			resolveDelaySeconds(
+				{
+					delayMode: "random",
+					delayMin: 1,
+					delayMax: 2,
+					delayUnit: "hours",
+				},
+				() => 0.999,
+			),
+		).toBe(7197);
 	});
 });

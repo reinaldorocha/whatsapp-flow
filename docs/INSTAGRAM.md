@@ -12,29 +12,96 @@ better-auth que já existiam, e o mesmo editor de fluxos do WhatsApp.
   espera, delay agendado, contatos e tags reaproveitam o motor existente.
 - Gatilhos no bloco de gatilho do fluxo: **Comentário no Instagram**,
   **DM no Instagram** e **Resposta a story**, com palavra-chave (contém /
-  texto exato / qualquer texto) e, no comentário, post específico opcional
-  (ID da mídia; vazio = qualquer post).
-- Blocos novos no canvas, na categoria **Instagram**:
-  - **Enviar DM (Instagram)** — texto com botão de link ou resposta rápida.
-    Em fluxo de comentário, a primeira DM sai como *resposta privada* ao
-    comentário (é assim que a Meta abre a conversa); as seguintes vão como
-    DM normal.
-  - **Responder comentário (Instagram)** — resposta pública no comentário.
-  - **Enviar mídia na DM (Instagram)** — imagem/vídeo/áudio por URL pública.
-  - **Segue o perfil? (Instagram)** — condição sim/não (gate de seguidor).
-- Follow-up/lembrete = bloco **Aguardar (delay)** + **Enviar DM**, que já
-  existiam. Tags, condição por tag e enviar e-mail (Fase 1) funcionam no
+  texto exato / qualquer texto).
+  - **Seletor de mídia/story** (comentário e story): “Todos” ou
+    “Específicos”, listando posts/reels/stories ativos da conta conectada
+    (Graph API, com miniatura e legenda; stories primeiro), com seleção
+    múltipla — ou colando o ID da mídia manualmente. Sem conta conectada,
+    o painel avisa e o ID manual continua funcionando.
+  - **Gatilho por tag**: campo opcional com tags separadas por vírgula;
+    com tags preenchidas, o fluxo só dispara para contato que já tenha
+    pelo menos uma delas. (No UaiFlow esse item era só “preparar”.)
+- Blocos no canvas, na categoria **Instagram** (paridade com o editor do
+  UaiFlow — ver tabela comparativa abaixo):
+  - **Enviar DM** — texto com botão de link ou resposta rápida. Em fluxo
+    de comentário, a primeira DM sai como *resposta privada* ao comentário
+    (é assim que a Meta abre a conversa); as seguintes vão como DM normal.
+  - **Responder no privado** — mensagem privada (resposta privada ao
+    comentário; se já usada ou sem comentário, DM normal).
+  - **Responder comentário** — resposta pública, um texto.
+  - **Resposta pública com rotação** — lista de textos, modo fixo
+    (primeiro) ou rotação aleatória a cada comentário.
+  - **Botão/link/payload** — até 3 botões: link (abre URL) e/ou payload
+    (postback). Botão de payload **ramifica**: o fluxo aguarda o toque e
+    segue pela saída daquela opção no canvas. Tem atalho “Usar botões
+    Seguir Agora / Já Segui”.
+  - **Respostas rápidas** — texto + até 13 respostas rápidas; aguarda o
+    toque e ramifica pela saída da opção escolhida.
+  - **Link** — texto + botão de link.
+  - **Enviar mídia na DM** — imagem/GIF/áudio/vídeo por URL pública
+    (GIF sai como imagem, como no executor do UaiFlow).
+  - **Enviar reação** — emoji na última DM recebida. Em fluxo de
+    comentário não há DM para reagir e o bloco registra erro. (No UaiFlow
+    o bloco existia no editor, mas o executor nunca o executava.)
+  - **Segue o perfil?** — condição sim/não. Com o **portão de seguidor**
+    preenchido, quem não segue recebe a mensagem com os botões
+    **🔗 Seguir Agora** (link do perfil da conta) e **✅ Já Segui**
+    (postback); o fluxo aguarda o toque e confere de novo — se ainda não
+    segue, reenvia o portão.
+  - **Conectar automação** — pula para outro fluxo da mesma conta (mesmas
+    variáveis, contato e tags) e encerra o fluxo atual. O destino precisa
+    estar ativo e vinculado à mesma conta; há limite de 5 conexões
+    encadeadas contra ciclo.
+- **Ramificação conforme a resposta**: botão de payload, resposta rápida
+  e o “Já Segui” usam a sessão de espera do motor (mesmo mecanismo dos
+  blocos interativos do WhatsApp), com tempo limite e avisos configuráveis
+  no painel do bloco. Resposta que não combina com nenhuma opção mantém a
+  sessão aguardando; DM de quem está numa sessão retoma o fluxo em espera
+  antes de testar palavra-chave.
+- **Esperar/lembrete** = bloco **Aguardar (delay)** + **Enviar DM**. O
+  Aguardar agora tem as opções do UaiFlow: tempo **fixo** ou **aleatório**
+  (entre mínimo e máximo), em segundos, minutos ou horas — o “atraso
+  inteligente” que no UaiFlow ficava dentro de cada bloco de resposta.
+  Tags, condição por tag, condição genérica e enviar e-mail funcionam no
   fluxo do Instagram; blocos só de WhatsApp retornam erro claro nesse canal.
 - Variáveis disponíveis nos textos: `{{username}}`, `{{nome}}`,
-  `{{primeiro_nome}}`, `{{comentario}}`, `{{mensagem}}`, `{{profile_url}}`,
-  além das variáveis comuns do fluxo.
+  `{{primeiro_nome}}`, `{{name}}`, `{{first_name}}`, `{{comentario}}`,
+  `{{mensagem}}`, `{{profile_url}}`, `{{conta_username}}`,
+  `{{perfil_conta_url}}`, `{{automation_name}}`, além das variáveis comuns
+  do fluxo.
 - Contato do Instagram (igsid) é vinculado ao contato unificado e pode ser
   vinculado a um contato de outro canal por e-mail/telefone na tela do
   Instagram — as tags dos dois lados são fundidas.
 - Quem manda “parar” (ou stop/cancelar/sair) na DM entra em opt-out e para
   de receber automações; “começar”/“voltar” reativa.
-- DM de quem está numa sessão aguardando resposta retoma o fluxo em espera
-  antes de testar palavra-chave.
+
+## Tabela comparativa: UaiFlow → CRM único
+
+| UaiFlow (antigo) | CRM único | Situação |
+| --- | --- | --- |
+| Gatilho Comentário/Post + escolher mídia | Gatilho Comentário + seletor de mídia (múltipla) | Novo seletor |
+| Gatilho Palavra-chave | Palavra-chave no gatilho (contém/exata/qualquer) | Já existia |
+| Gatilho por tag (“preparar”) | Campo “Gatilho por tag” no gatilho | Novo (não existia no antigo) |
+| Responder comentário (`commentReply`) | Responder comentário | Já existia |
+| Responder no privado (`privateReply`) | Responder no privado | Novo |
+| Enviar mensagem (`dm`) | Enviar DM | Já existia |
+| Botão/link/payload (`buttonMessage`) | Botão/link/payload, com ramificação por payload | Novo |
+| Enviar mídia (`mediaMessage`) | Enviar mídia na DM (imagem/GIF/áudio/vídeo) | Já existia + GIF |
+| Enviar reação (`reaction`, nunca executava) | Enviar reação na última DM | Novo |
+| Resposta pública com rotação (`publicReply`) | Resposta pública com rotação (fixo/aleatório) | Novo |
+| Link (`link`) | Link | Novo |
+| Condição (`condition`, portão de seguidor) | Segue o perfil? + portão Seguir Agora/Já Segui com reconferência | Já existia + portão |
+| Esperar (`reminder`, delay fixo/aleatório) | Aguardar (fixo/aleatório, s/min/h) + Enviar DM | Equivalente ampliado |
+| Respostas rápidas (`quickReplies`, anexadas à DM) | Respostas rápidas com ramificação | Novo (antes não ramificava) |
+| Adicionar etiqueta (`tagAction`) | Adicionar tag (Fase 1) | Equivalente já existente |
+| Conectar automação (`automationLink`, follow-ups) | Conectar automação (pula para o outro fluxo) | Novo |
+| Finalizar (`end`) | Fim | Equivalente já existente |
+
+Diferenças de comportamento: no UaiFlow as respostas rápidas eram
+anexadas à DM anterior e o fluxo seguia sem esperar; aqui o bloco envia o
+próprio texto e aguarda a escolha para ramificar. O “conectar automação”
+antigo enfileirava os follow-ups da outra automação; aqui executa o outro
+fluxo inteiro a partir do gatilho dele, com as mesmas variáveis.
 
 ## Criar o app na Meta
 

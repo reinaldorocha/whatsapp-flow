@@ -21,7 +21,7 @@ export const Route = createFileRoute("/dashboard/$organizationSlug/account")({
 });
 
 function getInitials(name?: string | null, email?: string | null) {
-	const value = name || email || "User";
+	const value = name || email || "Usuário";
 	return value
 		.split(" ")
 		.slice(0, 2)
@@ -56,7 +56,7 @@ function DetailRow({ label, value }: { label: string; value?: string | null }) {
 		<div className="flex items-start justify-between gap-4 border-b py-3 last:border-b-0">
 			<span className="text-muted-foreground text-sm">{label}</span>
 			<span className="max-w-[65%] break-all text-right font-medium text-sm">
-				{value || "Not available"}
+				{value || "Não disponível"}
 			</span>
 		</div>
 	);
@@ -94,10 +94,10 @@ function AccountPage() {
 				<div className="space-y-1">
 					<h2 className="flex items-center gap-2 font-semibold text-2xl tracking-tight">
 						<UserCircle className="size-6 text-primary" />
-						Account
+						Conta
 					</h2>
 					<p className="text-muted-foreground text-sm">
-						Review the account currently signed in to this dashboard.
+						Revise a conta conectada atualmente a este painel.
 					</p>
 				</div>
 				<Button
@@ -111,16 +111,16 @@ function AccountPage() {
 					}}
 				>
 					<LogOut />
-					Sign out
+					Sair
 				</Button>
 			</div>
 
 			<div className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
 				<Card>
 					<CardHeader>
-						<CardTitle>Profile</CardTitle>
+						<CardTitle>Perfil</CardTitle>
 						<CardDescription>
-							Basic identity from the active session.
+							Identidade básica da sessão ativa.
 						</CardDescription>
 					</CardHeader>
 					<CardContent className="space-y-5">
@@ -130,19 +130,19 @@ function AccountPage() {
 							</Avatar>
 							<div className="min-w-0">
 								<p className="truncate font-semibold text-lg">
-									{user?.name || "Unnamed account"}
+									{user?.name || "Conta sem nome"}
 								</p>
 								<p className="truncate text-muted-foreground text-sm">
-									{user?.email || "No email on session"}
+									{user?.email || "Sem e-mail na sessão"}
 								</p>
 							</div>
 						</div>
 
 						<div className="rounded-lg border px-4">
-							<DetailRow label="Name" value={user?.name} />
-							<DetailRow label="Email" value={user?.email} />
-							<DetailRow label="User ID" value={user?.id} />
-							<DetailRow label="Role" value={role} />
+							<DetailRow label="Nome" value={user?.name} />
+							<DetailRow label="E-mail" value={user?.email} />
+							<DetailRow label="ID do usuário" value={user?.id} />
+							<DetailRow label="Papel" value={role} />
 						</div>
 					</CardContent>
 				</Card>
@@ -151,35 +151,35 @@ function AccountPage() {
 					<CardHeader>
 						<CardTitle className="flex items-center gap-2">
 							<ShieldCheck className="size-5 text-primary" />
-							Security
+							Segurança
 						</CardTitle>
 						<CardDescription>
-							Sign-in and support details for this workspace.
+							Detalhes de login e suporte deste espaço de trabalho.
 						</CardDescription>
 					</CardHeader>
 					<CardContent className="space-y-4">
 						<div className="rounded-lg border px-4">
 							<div className="flex items-center justify-between gap-4 border-b py-3">
 								<span className="text-muted-foreground text-sm">
-									Email status
+									Status do e-mail
 								</span>
 								{emailVerified == null ? (
-									<Badge variant="secondary">Unknown</Badge>
+									<Badge variant="secondary">Desconhecido</Badge>
 								) : emailVerified ? (
-									<Badge>Verified</Badge>
+									<Badge>Verificado</Badge>
 								) : (
-									<Badge variant="destructive">Unverified</Badge>
+									<Badge variant="destructive">Não verificado</Badge>
 								)}
 							</div>
 							<DetailRow
-								label="Created"
-								value={createdAt?.toLocaleDateString()}
+								label="Criado em"
+								value={createdAt?.toLocaleDateString("pt-BR")}
 							/>
 						</div>
 
 						<p className="rounded-lg border bg-muted/30 p-3 text-muted-foreground text-sm leading-6">
-							OAuth and OIDC sign-in methods are configured by workspace admins
-							in Dashboard Settings.
+							Os métodos de login OAuth e OIDC são configurados pelos
+							administradores do espaço de trabalho nas Configurações do painel.
 						</p>
 
 						{supportEmail && (
@@ -189,7 +189,7 @@ function AccountPage() {
 								render={<a href={`mailto:${supportEmail}`} />}
 							>
 								<Mail />
-								Contact support
+								Falar com o suporte
 							</Button>
 						)}
 					</CardContent>

@@ -73,8 +73,8 @@ export default function SignUpForm({
 						});
 						toast.success(
 							inviteToken
-								? "Sign up successful and invite accepted"
-								: "Sign up successful",
+								? "Cadastro realizado e convite aceito"
+								: "Cadastro realizado com sucesso",
 						);
 					},
 					onError: (error) => {
@@ -86,14 +86,19 @@ export default function SignUpForm({
 		validators: {
 			onSubmit: z
 				.object({
-					name: z.string().trim().min(2, "Name must be at least 2 characters"),
-					email: z.email("Invalid email address"),
-					password: z.string().min(8, "Password must be at least 8 characters"),
-					confirmPassword: z.string().min(1, "Confirm your password"),
+					name: z
+						.string()
+						.trim()
+						.min(2, "O nome deve ter pelo menos 2 caracteres"),
+					email: z.email("Endereço de e-mail inválido"),
+					password: z
+						.string()
+						.min(8, "A senha deve ter pelo menos 8 caracteres"),
+					confirmPassword: z.string().min(1, "Confirme sua senha"),
 				})
 				.refine((value) => value.password === value.confirmPassword, {
 					path: ["confirmPassword"],
-					message: "Passwords do not match",
+					message: "As senhas não conferem",
 				}),
 		},
 	});
@@ -117,16 +122,16 @@ export default function SignUpForm({
 				{inviteToken && (
 					<div className="rounded-lg border bg-muted/50 p-3 text-sm">
 						{userInviteQuery.isPending || tenantInviteQuery.isPending ? (
-							<p className="text-muted-foreground">Loading invite...</p>
+							<p className="text-muted-foreground">Carregando convite...</p>
 						) : hasValidInvite ? (
 							<div className="space-y-1">
-								<p className="font-medium">You are accepting an invite.</p>
+								<p className="font-medium">Você está aceitando um convite.</p>
 								<p className="text-muted-foreground">
-									Sign up with the email address that received the invite.
+									Cadastre-se com o endereço de e-mail que recebeu o convite.
 								</p>
 							</div>
 						) : (
-							<p className="text-destructive">Invite is not valid.</p>
+							<p className="text-destructive">O convite não é válido.</p>
 						)}
 					</div>
 				)}
@@ -135,7 +140,7 @@ export default function SignUpForm({
 					<form.Field name="name">
 						{(field) => (
 							<div className="space-y-2">
-								<Label htmlFor={field.name}>Name</Label>
+								<Label htmlFor={field.name}>Nome</Label>
 								<Input
 									id={field.name}
 									name={field.name}
@@ -158,7 +163,7 @@ export default function SignUpForm({
 					<form.Field name="email">
 						{(field) => (
 							<div className="space-y-2">
-								<Label htmlFor={field.name}>Email</Label>
+								<Label htmlFor={field.name}>E-mail</Label>
 								<Input
 									id={field.name}
 									name={field.name}
@@ -182,7 +187,7 @@ export default function SignUpForm({
 					<form.Field name="password">
 						{(field) => (
 							<div className="space-y-2">
-								<Label htmlFor={field.name}>Password</Label>
+								<Label htmlFor={field.name}>Senha</Label>
 								<Input
 									id={field.name}
 									name={field.name}
@@ -206,7 +211,7 @@ export default function SignUpForm({
 					<form.Field name="confirmPassword">
 						{(field) => (
 							<div className="space-y-2">
-								<Label htmlFor={field.name}>Confirm password</Label>
+								<Label htmlFor={field.name}>Confirmar senha</Label>
 								<Input
 									id={field.name}
 									name={field.name}
@@ -238,7 +243,7 @@ export default function SignUpForm({
 							className="w-full"
 							disabled={!canSubmit || isSubmitting || !inviteReady}
 						>
-							{isSubmitting ? "Submitting..." : "Sign Up"}
+							{isSubmitting ? "Enviando..." : "Cadastrar"}
 						</Button>
 					)}
 				</form.Subscribe>
@@ -246,7 +251,7 @@ export default function SignUpForm({
 
 			<div className="mt-4 text-center">
 				<Button variant="link" onClick={onSwitchToSignIn}>
-					Already have an account? Sign In
+					Já tem uma conta? Entrar
 				</Button>
 			</div>
 		</div>

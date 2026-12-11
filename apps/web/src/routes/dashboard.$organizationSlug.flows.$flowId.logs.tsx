@@ -26,8 +26,8 @@ function FlowLogsPage() {
 	return (
 		<FlowLogsView
 			flowId={flowId}
-			title={`${flow.name} · Flow Logs`}
-			description="Execution history and realtime flow activity."
+			title={`${flow.name} · Registros do fluxo`}
+			description="Histórico de execuções e atividade do fluxo em tempo real."
 			flowNodes={flowNodes}
 		/>
 	);

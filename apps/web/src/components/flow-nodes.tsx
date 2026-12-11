@@ -17,13 +17,16 @@ import {
 	Globe,
 	Grid3X3,
 	Hash,
+	Heart,
 	Image,
+	Link as LinkIcon,
 	List,
 	type LucideIcon,
 	Mail,
 	MapPin,
 	MessageCircleReply,
 	MessageSquare,
+	MousePointerClick,
 	Music,
 	Reply,
 	Send,
@@ -37,6 +40,7 @@ import {
 	Variable,
 	Video,
 	Webhook,
+	Workflow,
 } from "lucide-react";
 
 // ── Node Data Types ──────────────────────────────────────────────
@@ -76,6 +80,10 @@ export interface TriggerNodeData {
 	matchType?: "contains" | "exact" | "any";
 	/** Instagram: post específico (media id); vazio = qualquer post. */
 	postId?: string;
+	/** Instagram: posts/stories específicos (media ids); vazio = qualquer um. */
+	postIds?: string[];
+	/** Instagram: gatilho por tag — só dispara se o contato tiver uma destas. */
+	tagNames?: string[];
 }
 
 export interface MessageNodeData {
@@ -146,6 +154,17 @@ export interface LogicNodeData {
 	operator?: "equals" | "contains" | "starts-with" | "regex";
 	value?: string;
 	delaySeconds?: number;
+	/** Aguardar (opções do UaiFlow): fixo ou aleatório, com unidade. */
+	delayMode?: "fixed" | "random";
+	delayValue?: number;
+	delayMin?: number;
+	delayMax?: number;
+	delayUnit?: "seconds" | "minutes" | "hours";
+	/** Instagram: portão de seguidor do bloco Segue o perfil?. */
+	igGateText?: string;
+	igGateFollowLabel?: string;
+	igGateConfirmLabel?: string;
+	igGateFollowUrl?: string;
 	variableName?: string;
 	variableValue?: string;
 	timeoutMinutes?: number;
@@ -184,8 +203,15 @@ export interface ActionNodeData {
 		| "remove-tag"
 		| "send-email"
 		| "ig-send-dm"
+		| "ig-private-reply"
 		| "ig-reply-comment"
-		| "ig-send-media";
+		| "ig-public-reply"
+		| "ig-button-message"
+		| "ig-quick-replies"
+		| "ig-link"
+		| "ig-send-media"
+		| "ig-send-reaction"
+		| "ig-connect-flow";
 	label: string;
 	category: "action";
 	targetNumber?: string;
@@ -204,7 +230,26 @@ export interface ActionNodeData {
 	igQuickReplyLabel?: string;
 	igDmMode?: "auto" | "dm" | "private_reply";
 	igMediaUrl?: string;
-	igMediaType?: "image" | "audio" | "video";
+	igMediaType?: "image" | "gif" | "audio" | "video";
+	/** Instagram: botões de link/payload (máx. 3). */
+	igButtons?: {
+		id: string;
+		title: string;
+		kind: "web_url" | "postback";
+		url?: string;
+		payload?: string;
+	}[];
+	/** Instagram: respostas rápidas que ramificam (máx. 13). */
+	igQuickReplies?: { id: string; title: string; payload: string }[];
+	/** Instagram: textos da resposta pública com rotação. */
+	igPublicReplies?: string[];
+	igPublicReplyMode?: "fixed" | "random";
+	igReactionEmoji?: string;
+	/** Instagram: fluxo de destino do Conectar automação. */
+	igTargetFlowId?: string;
+	igTargetFlowName?: string;
+	timeoutMinutes?: number;
+	replyWarnings?: WaitForReplyWarning[];
 }
 
 export type FlowNodeData =
@@ -221,14 +266,15 @@ export type InteractiveOptionHandle = {
 	index: number;
 };
 
-export function isInteractiveBranchNode(
-	data: FlowNodeData,
-): data is InteractiveNodeData {
+export function isInteractiveBranchNode(data: FlowNodeData): boolean {
 	return (
 		data.nodeType === "send-button" ||
 		data.nodeType === "send-list" ||
 		data.nodeType === "send-quick-reply" ||
-		data.nodeType === "send-poll"
+		data.nodeType === "send-poll" ||
+		// Instagram: ramifica conforme botão de payload/resposta rápida.
+		data.nodeType === "ig-button-message" ||
+		data.nodeType === "ig-quick-replies"
 	);
 }
 
@@ -237,14 +283,29 @@ export function getInteractiveOptionHandles(
 ): InteractiveOptionHandle[] {
 	if (!isInteractiveBranchNode(data)) return [];
 	const options =
-		data.nodeType === "send-list"
-			? (data.sections ?? []).flatMap((section) =>
-					(section.rows ?? []).map((row) => ({ id: row.id, label: row.title })),
-				)
-			: (data.nodeType === "send-poll"
-					? (data.options ?? [])
-					: (data.buttons ?? [])
-				).map((option) => ({ id: option.id, label: option.text }));
+		data.nodeType === "ig-button-message"
+			? ((data as ActionNodeData).igButtons ?? [])
+					.filter((button) => button.kind === "postback" && button.payload)
+					.map((button) => ({
+						id: button.payload as string,
+						label: button.title,
+					}))
+			: data.nodeType === "ig-quick-replies"
+				? ((data as ActionNodeData).igQuickReplies ?? []).map((reply) => ({
+						id: reply.payload || reply.title,
+						label: reply.title,
+					}))
+				: data.nodeType === "send-list"
+					? ((data as InteractiveNodeData).sections ?? []).flatMap((section) =>
+							(section.rows ?? []).map((row) => ({
+								id: row.id,
+								label: row.title,
+							})),
+						)
+					: (data.nodeType === "send-poll"
+							? ((data as InteractiveNodeData).options ?? [])
+							: ((data as InteractiveNodeData).buttons ?? [])
+						).map((option) => ({ id: option.id, label: option.text }));
 
 	return options.map((option, index) => ({
 		id: `option:${option.id}`,
@@ -312,7 +373,7 @@ function BaseFlowNode({
 		data.nodeType === "condition" ||
 		data.nodeType === "tag-condition" ||
 		data.nodeType === "ig-follower-condition";
-	const isEnd = data.nodeType === "end";
+	const isEnd = data.nodeType === "end" || data.nodeType === "ig-connect-flow";
 	const optionHandles = getInteractiveOptionHandles(data);
 
 	return (
@@ -723,13 +784,19 @@ export function ConditionNode({ data, selected }: NodeProps) {
 
 export function DelayNode({ data, selected }: NodeProps) {
 	const d = data as unknown as LogicNodeData;
+	const unit =
+		d.delayUnit === "hours" ? "h" : d.delayUnit === "minutes" ? "min" : "s";
+	const summary =
+		d.delayMode === "random"
+			? `espera aleatória de ${d.delayMin ?? 0} a ${d.delayMax ?? 0}${unit}`
+			: d.delayMode === "fixed" && d.delayValue != null
+				? `atraso de ${d.delayValue}${unit}`
+				: d.delaySeconds != null
+					? `atraso de ${d.delaySeconds}s`
+					: "Defina o tempo no painel";
 	return (
 		<BaseFlowNode data={d} selected={selected} icon={Clock} category="logic">
-			{d.delaySeconds != null && (
-				<span className="text-[10px] text-muted-foreground">
-					atraso de {d.delaySeconds}s
-				</span>
-			)}
+			<span className="text-[10px] text-muted-foreground">{summary}</span>
 		</BaseFlowNode>
 	);
 }
@@ -913,6 +980,109 @@ export function IgFollowerConditionNode({ data, selected }: NodeProps) {
 	);
 }
 
+export function IgPrivateReplyNode({ data, selected }: NodeProps) {
+	const d = data as unknown as ActionNodeData;
+	return (
+		<BaseFlowNode data={d} selected={selected} icon={Send} category="action">
+			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+				{d.igText ? `"${d.igText}"` : "Defina a mensagem privada no painel"}
+			</span>
+		</BaseFlowNode>
+	);
+}
+
+export function IgPublicReplyNode({ data, selected }: NodeProps) {
+	const d = data as unknown as ActionNodeData;
+	const texts = (d.igPublicReplies ?? []).filter((item) => item.trim());
+	return (
+		<BaseFlowNode data={d} selected={selected} icon={Shuffle} category="action">
+			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+				{texts.length
+					? `${texts.length} texto(s) · ${d.igPublicReplyMode === "fixed" ? "fixo" : "rotação aleatória"}`
+					: "Defina os textos no painel"}
+			</span>
+		</BaseFlowNode>
+	);
+}
+
+export function IgButtonMessageNode({ data, selected }: NodeProps) {
+	const d = data as unknown as ActionNodeData;
+	const buttons = d.igButtons ?? [];
+	return (
+		<BaseFlowNode
+			data={d}
+			selected={selected}
+			icon={MousePointerClick}
+			category="action"
+		>
+			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+				{d.igText
+					? `"${d.igText}" · ${buttons.length} botão(ões)`
+					: "Defina a mensagem e os botões no painel"}
+			</span>
+		</BaseFlowNode>
+	);
+}
+
+export function IgQuickRepliesNode({ data, selected }: NodeProps) {
+	const d = data as unknown as ActionNodeData;
+	const replies = d.igQuickReplies ?? [];
+	return (
+		<BaseFlowNode data={d} selected={selected} icon={Reply} category="action">
+			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+				{replies.length
+					? replies.map((reply) => reply.title).join(", ")
+					: "Defina as respostas rápidas no painel"}
+			</span>
+		</BaseFlowNode>
+	);
+}
+
+export function IgLinkNode({ data, selected }: NodeProps) {
+	const d = data as unknown as ActionNodeData;
+	return (
+		<BaseFlowNode
+			data={d}
+			selected={selected}
+			icon={LinkIcon}
+			category="action"
+		>
+			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+				{d.igButtonUrl ?? "Defina o link no painel"}
+			</span>
+		</BaseFlowNode>
+	);
+}
+
+export function IgSendReactionNode({ data, selected }: NodeProps) {
+	const d = data as unknown as ActionNodeData;
+	return (
+		<BaseFlowNode data={d} selected={selected} icon={Heart} category="action">
+			<span className="text-[10px] text-muted-foreground">
+				Reagir com {d.igReactionEmoji || "❤️"} na última DM
+			</span>
+		</BaseFlowNode>
+	);
+}
+
+export function IgConnectFlowNode({ data, selected }: NodeProps) {
+	const d = data as unknown as ActionNodeData;
+	return (
+		<BaseFlowNode
+			data={d}
+			selected={selected}
+			icon={Workflow}
+			category="action"
+		>
+			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+				{d.igTargetFlowName
+					? `Pula para: ${d.igTargetFlowName}`
+					: "Escolha o fluxo de destino no painel"}
+			</span>
+		</BaseFlowNode>
+	);
+}
+
 // ── Node Type Registry ───────────────────────────────────────────
 
 export const nodeTypes = {
@@ -941,8 +1111,15 @@ export const nodeTypes = {
 	"send-email": SendEmailNode,
 	"webhook-call": WebhookCallNode,
 	"ig-send-dm": IgSendDmNode,
+	"ig-private-reply": IgPrivateReplyNode,
 	"ig-reply-comment": IgReplyCommentNode,
+	"ig-public-reply": IgPublicReplyNode,
+	"ig-button-message": IgButtonMessageNode,
+	"ig-quick-replies": IgQuickRepliesNode,
+	"ig-link": IgLinkNode,
 	"ig-send-media": IgSendMediaNode,
+	"ig-send-reaction": IgSendReactionNode,
+	"ig-connect-flow": IgConnectFlowNode,
 	"ig-follower-condition": IgFollowerConditionNode,
 	end: EndNode,
 };
@@ -1078,15 +1255,57 @@ export const paletteCategories: PaletteCategory[] = [
 				category: "action",
 			},
 			{
+				type: "ig-private-reply",
+				label: "Responder no privado (Instagram)",
+				icon: Send,
+				category: "action",
+			},
+			{
 				type: "ig-reply-comment",
 				label: "Responder comentário (Instagram)",
 				icon: MessageCircleReply,
 				category: "action",
 			},
 			{
+				type: "ig-public-reply",
+				label: "Resposta pública com rotação (Instagram)",
+				icon: Shuffle,
+				category: "action",
+			},
+			{
+				type: "ig-button-message",
+				label: "Botão/link/payload (Instagram)",
+				icon: MousePointerClick,
+				category: "action",
+			},
+			{
+				type: "ig-quick-replies",
+				label: "Respostas rápidas (Instagram)",
+				icon: Reply,
+				category: "action",
+			},
+			{
+				type: "ig-link",
+				label: "Link (Instagram)",
+				icon: LinkIcon,
+				category: "action",
+			},
+			{
 				type: "ig-send-media",
 				label: "Enviar mídia na DM (Instagram)",
 				icon: Camera,
+				category: "action",
+			},
+			{
+				type: "ig-send-reaction",
+				label: "Enviar reação (Instagram)",
+				icon: Heart,
+				category: "action",
+			},
+			{
+				type: "ig-connect-flow",
+				label: "Conectar automação (Instagram)",
+				icon: Workflow,
 				category: "action",
 			},
 			{
@@ -1175,8 +1394,15 @@ const defaultLabels: Record<NodeTypeName, string> = {
 	"remove-tag": "Remover tag",
 	"send-email": "Enviar e-mail",
 	"ig-send-dm": "Enviar DM (Instagram)",
+	"ig-private-reply": "Responder no privado (Instagram)",
 	"ig-reply-comment": "Responder comentário (Instagram)",
+	"ig-public-reply": "Resposta pública com rotação (Instagram)",
+	"ig-button-message": "Botão/link/payload (Instagram)",
+	"ig-quick-replies": "Respostas rápidas (Instagram)",
+	"ig-link": "Link (Instagram)",
 	"ig-send-media": "Enviar mídia na DM (Instagram)",
+	"ig-send-reaction": "Enviar reação (Instagram)",
+	"ig-connect-flow": "Conectar automação (Instagram)",
 	"ig-follower-condition": "Segue o perfil? (Instagram)",
 	"webhook-call": "Chamar webhook",
 	end: "Fim",
@@ -1325,7 +1551,60 @@ export function createNode(type: PaletteNodeTypeName, x = 300, y = 50): Node {
 				},
 			};
 		case "ig-reply-comment":
+		case "ig-private-reply":
 			return { ...base, data: { ...base.data, igText: "" } };
+		case "ig-public-reply":
+			return {
+				...base,
+				data: {
+					...base.data,
+					igPublicReplies: [""],
+					igPublicReplyMode: "random" as const,
+				},
+			};
+		case "ig-button-message":
+			return {
+				...base,
+				data: {
+					...base.data,
+					igText: "",
+					igButtons: [
+						{
+							id: `btn_${Date.now()}`,
+							title: "",
+							kind: "postback" as const,
+							payload: "opcao_1",
+						},
+					],
+					timeoutMinutes: 1440,
+					replyWarnings: [],
+				},
+			};
+		case "ig-quick-replies":
+			return {
+				...base,
+				data: {
+					...base.data,
+					igText: "",
+					igQuickReplies: [
+						{ id: `qr_${Date.now()}`, title: "", payload: "opcao_1" },
+					],
+					timeoutMinutes: 1440,
+					replyWarnings: [],
+				},
+			};
+		case "ig-link":
+			return {
+				...base,
+				data: { ...base.data, igText: "", igButtonLabel: "", igButtonUrl: "" },
+			};
+		case "ig-send-reaction":
+			return { ...base, data: { ...base.data, igReactionEmoji: "❤️" } };
+		case "ig-connect-flow":
+			return {
+				...base,
+				data: { ...base.data, igTargetFlowId: "", igTargetFlowName: "" },
+			};
 		case "ig-send-media":
 			return {
 				...base,
@@ -1339,7 +1618,18 @@ export function createNode(type: PaletteNodeTypeName, x = 300, y = 50): Node {
 		case "ig-follower-condition":
 			return base;
 		case "delay":
-			return { ...base, data: { ...base.data, delaySeconds: 5 } };
+			return {
+				...base,
+				data: {
+					...base.data,
+					delaySeconds: 5,
+					delayMode: "fixed" as const,
+					delayValue: 5,
+					delayMin: 5,
+					delayMax: 15,
+					delayUnit: "seconds" as const,
+				},
+			};
 		case "set-variable":
 			return {
 				...base,

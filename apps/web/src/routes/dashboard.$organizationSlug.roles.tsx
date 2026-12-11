@@ -24,6 +24,48 @@ export const Route = createFileRoute("/dashboard/$organizationSlug/roles")({
 	component: RolesPage,
 });
 
+const categoryLabels: Record<string, string> = {
+	Users: "Usuários",
+	Roles: "Papéis",
+	Audit: "Auditoria",
+	Devices: "Dispositivos",
+	Flows: "Fluxos",
+	Webhooks: "Webhooks",
+	Inbox: "Caixa de entrada",
+	Settings: "Configurações",
+	Operations: "Operações",
+};
+
+const permissionDescriptions: Record<string, string> = {
+	"users.read": "Ver usuários",
+	"users.manage": "Gerenciar perfis de usuário",
+	"users.suspend": "Suspender e reativar usuários",
+	"users.revoke_sessions": "Revogar sessões de usuário",
+	"roles.read": "Ver papéis",
+	"roles.manage": "Gerenciar papéis",
+	"roles.assign": "Atribuir papéis a usuários",
+	"audit.read": "Ver registros de auditoria",
+	"audit.export": "Exportar registros de auditoria",
+	"audit.verify": "Verificar a integridade da auditoria",
+	"devices.read": "Ver dispositivos",
+	"devices.manage": "Gerenciar dispositivos",
+	"devices.connect": "Conectar dispositivos",
+	"devices.delete": "Excluir dispositivos",
+	"flows.read": "Ver fluxos",
+	"flows.manage": "Gerenciar fluxos",
+	"flows.execute": "Executar fluxos",
+	"webhooks.read": "Ver webhooks",
+	"webhooks.manage": "Gerenciar webhooks",
+	"inbox.read": "Ver a caixa de entrada",
+	"inbox.send": "Enviar mensagens pela caixa de entrada",
+	"inbox.manage": "Gerenciar a caixa de entrada",
+	"settings.read": "Ver configurações",
+	"settings.manage": "Gerenciar configurações",
+	"metrics.read": "Ver métricas",
+	"jobs.read": "Ver tarefas",
+	"jobs.manage": "Gerenciar tarefas",
+};
+
 type RoleRow = {
 	id: string;
 	key: string;
@@ -75,7 +117,7 @@ function RolesPage() {
 	const createRole = useMutation(
 		trpc.rbac.createRole.mutationOptions({
 			onSuccess: () => {
-				toast.success("Role created");
+				toast.success("Papel criado");
 				setNewRole({ key: "", name: "", description: "" });
 				rolesQuery.refetch();
 			},
@@ -85,7 +127,7 @@ function RolesPage() {
 	const setPermissions = useMutation(
 		trpc.rbac.setRolePermissions.mutationOptions({
 			onSuccess: (_result, variables) => {
-				toast.success("Role permissions updated");
+				toast.success("Permissões do papel atualizadas");
 				void rolesQuery.refetch().then(() => {
 					setPermissionOverrides((current) => {
 						const next = { ...current };
@@ -124,7 +166,7 @@ function RolesPage() {
 	if (rolesQuery.error || permissionsQuery.error) {
 		return (
 			<div className="space-y-2">
-				<h2 className="font-semibold text-xl">Roles unavailable</h2>
+				<h2 className="font-semibold text-xl">Papéis indisponíveis</h2>
 				<p className="text-muted-foreground text-sm">
 					{rolesQuery.error?.message ?? permissionsQuery.error?.message}
 				</p>
@@ -137,11 +179,11 @@ function RolesPage() {
 			<div className="space-y-1">
 				<h2 className="flex items-center gap-2 font-semibold text-2xl tracking-tight">
 					<ShieldCheck className="size-6 text-primary" />
-					Roles & Permissions
+					Papéis e permissões
 				</h2>
 				<p className="text-muted-foreground text-sm">
-					Create roles and assign granular permissions for enterprise access
-					control.
+					Crie papéis e atribua permissões detalhadas para o controle de acesso
+					corporativo.
 				</p>
 			</div>
 
@@ -149,17 +191,18 @@ function RolesPage() {
 				<div className="space-y-4">
 					<Card>
 						<CardHeader>
-							<CardTitle>Create role</CardTitle>
+							<CardTitle>Criar papel</CardTitle>
 							<CardDescription>
-								Custom roles can combine any permission set.
+								Papéis personalizados podem combinar qualquer conjunto de
+								permissões.
 							</CardDescription>
 						</CardHeader>
 						<CardContent className="space-y-3">
 							<div className="space-y-1">
-								<Label htmlFor="role-key">Key</Label>
+								<Label htmlFor="role-key">Chave</Label>
 								<Input
 									id="role-key"
-									placeholder="support_lead"
+									placeholder="lider_suporte"
 									value={newRole.key}
 									onChange={(event) =>
 										setNewRole((current) => ({
@@ -170,10 +213,10 @@ function RolesPage() {
 								/>
 							</div>
 							<div className="space-y-1">
-								<Label htmlFor="role-name">Name</Label>
+								<Label htmlFor="role-name">Nome</Label>
 								<Input
 									id="role-name"
-									placeholder="Support lead"
+									placeholder="Líder de suporte"
 									value={newRole.name}
 									onChange={(event) =>
 										setNewRole((current) => ({
@@ -184,7 +227,7 @@ function RolesPage() {
 								/>
 							</div>
 							<div className="space-y-1">
-								<Label htmlFor="role-description">Description</Label>
+								<Label htmlFor="role-description">Descrição</Label>
 								<Textarea
 									id="role-description"
 									value={newRole.description}
@@ -201,14 +244,14 @@ function RolesPage() {
 								disabled={createRole.isPending || !newRole.key || !newRole.name}
 								onClick={() => createRole.mutate(newRole)}
 							>
-								Create role
+								Criar papel
 							</Button>
 						</CardContent>
 					</Card>
 
 					<Card>
 						<CardHeader>
-							<CardTitle>Roles</CardTitle>
+							<CardTitle>Papéis</CardTitle>
 						</CardHeader>
 						<CardContent className="space-y-2">
 							{roles.map((role) => (
@@ -220,7 +263,9 @@ function RolesPage() {
 								>
 									<div className="flex items-center justify-between gap-2">
 										<p className="font-medium text-sm">{role.name}</p>
-										{role.isSystem && <Badge variant="secondary">System</Badge>}
+										{role.isSystem && (
+											<Badge variant="secondary">Sistema</Badge>
+										)}
 									</div>
 									<p className="text-muted-foreground text-xs">{role.key}</p>
 								</button>
@@ -231,12 +276,12 @@ function RolesPage() {
 
 				<Card>
 					<CardHeader>
-						<CardTitle>{selectedRole?.name ?? "Select a role"}</CardTitle>
+						<CardTitle>{selectedRole?.name ?? "Selecione um papel"}</CardTitle>
 						<CardDescription>
 							{selectedRole?.isSystem
-								? "System role permissions are managed by the application and cannot be changed here. Create a custom role for editable permissions."
+								? "As permissões dos papéis do sistema são gerenciadas pelo aplicativo e não podem ser alteradas aqui. Crie um papel personalizado para permissões editáveis."
 								: (selectedRole?.description ??
-									"Choose a role to edit its permissions.")}
+									"Escolha um papel para editar suas permissões.")}
 						</CardDescription>
 					</CardHeader>
 					<CardContent>
@@ -244,7 +289,9 @@ function RolesPage() {
 							<div className="space-y-6">
 								{permissionGroups.map(([category, items]) => (
 									<div key={category} className="space-y-3">
-										<h3 className="font-medium text-sm">{category}</h3>
+										<h3 className="font-medium text-sm">
+											{categoryLabels[category] ?? category}
+										</h3>
 										<div className="grid gap-2 md:grid-cols-2">
 											{items.map((permission) => (
 												<div
@@ -252,7 +299,7 @@ function RolesPage() {
 													className={`flex items-start gap-3 rounded-lg border p-3 ${selectedRole?.isSystem ? "bg-muted/30 opacity-60" : ""}`}
 												>
 													<Checkbox
-														aria-label={`Toggle ${permission.key}`}
+														aria-label={`Alternar ${permission.key}`}
 														checked={selectedPermissionSet.has(permission.key)}
 														disabled={
 															!selectedRole ||
@@ -268,7 +315,8 @@ function RolesPage() {
 															{permission.key}
 														</span>
 														<span className="block text-muted-foreground text-xs">
-															{permission.description}
+															{permissionDescriptions[permission.key] ??
+																permission.description}
 														</span>
 													</span>
 												</div>

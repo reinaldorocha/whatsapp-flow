@@ -656,6 +656,9 @@ async function processInstagramEventJob(eventId: string) {
 				"",
 				event.payload ?? event.text,
 				instagramContactJid(event.igsid),
+				undefined,
+				undefined,
+				event.messageId,
 			);
 			return result !== null;
 		},

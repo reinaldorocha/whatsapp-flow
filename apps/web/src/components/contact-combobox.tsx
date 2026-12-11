@@ -33,7 +33,7 @@ export function ContactCombobox({
 	value,
 	onChange,
 	deviceId,
-	placeholder = "Select contact...",
+	placeholder = "Selecione um contato...",
 	className,
 	includeGroups = false,
 }: ContactComboboxProps) {
@@ -103,17 +103,17 @@ export function ContactCombobox({
 			<PopoverContent className="w-60 p-0" align="start">
 				<Command shouldFilter={false}>
 					<CommandInput
-						placeholder="Search..."
+						placeholder="Buscar..."
 						value={search}
 						onValueChange={setSearch}
 						className="h-8 text-xs"
 					/>
 					<CommandList>
 						<CommandEmpty className="py-4 text-center text-muted-foreground text-xs">
-							No contacts found
+							Nenhum contato encontrado
 						</CommandEmpty>
 						{contacts.length > 0 && (
-							<CommandGroup heading="Contacts">
+							<CommandGroup heading="Contatos">
 								{contacts.map((c) => (
 									<CommandItem
 										key={c.jid}
@@ -142,7 +142,7 @@ export function ContactCombobox({
 							</CommandGroup>
 						)}
 						{includeGroups && groups.length > 0 && (
-							<CommandGroup heading="Groups">
+							<CommandGroup heading="Grupos">
 								{groups.map((g) => (
 									<CommandItem
 										key={g.jid}

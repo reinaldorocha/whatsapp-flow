@@ -134,6 +134,7 @@ describe("parse dos eventos", () => {
 		expect(event?.eventType).toBe("dm");
 		expect(event?.text).toBe("Quero o ebook");
 		expect(event?.dedupeKey).toBe("dm:mid.abc123");
+		expect(event?.messageId).toBe("mid.abc123");
 	});
 	test("resposta a story e postback", () => {
 		const events = parseInstagramWebhook({
@@ -189,6 +190,8 @@ describe("correspondência de palavra-chave", () => {
 		keywords: ["eu quero"],
 		matchType: "contains" as const,
 		postId: null,
+		postIds: [] as string[],
+		tagNames: [] as string[],
 	};
 	test("contém, sem diferenciar maiúsculas/acentos", () => {
 		expect(
@@ -236,6 +239,30 @@ describe("correspondência de palavra-chave", () => {
 			),
 		).toBe(true);
 	});
+	test("vários posts/stories específicos filtram", () => {
+		const specific = { ...config, postIds: ["post-1", "story-9"] };
+		expect(
+			matchesInstagramTrigger(specific, {
+				eventType: "comentario",
+				text: "eu quero",
+				mediaId: "story-9",
+			}),
+		).toBe(true);
+		expect(
+			matchesInstagramTrigger(specific, {
+				eventType: "comentario",
+				text: "eu quero",
+				mediaId: "post-2",
+			}),
+		).toBe(false);
+		expect(
+			matchesInstagramTrigger(specific, {
+				eventType: "comentario",
+				text: "eu quero",
+				mediaId: null,
+			}),
+		).toBe(false);
+	});
 	test("gatilho de DM aceita postback, não comentário", () => {
 		const dm = { ...config, triggerKind: "instagram_dm" as const };
 		expect(
@@ -275,7 +302,25 @@ describe("opt-out/opt-in e trigger_config", () => {
 			keywords: ["ebook"],
 			matchType: "exact",
 			postId: null,
+			postIds: [],
+			tagNames: [],
 		});
 		expect(parseInstagramTriggerConfig({ triggerKind: "keyword" })).toBeNull();
+		expect(
+			parseInstagramTriggerConfig({
+				triggerKind: "instagram_story",
+				keywords: ["quero"],
+				postId: "story-1",
+				postIds: ["story-2", "story-1", " "],
+				tagNames: [" quente ", "vip", "quente"],
+			}),
+		).toEqual({
+			triggerKind: "instagram_story",
+			keywords: ["quero"],
+			matchType: "contains",
+			postId: "story-1",
+			postIds: ["story-2", "story-1"],
+			tagNames: ["quente", "vip"],
+		});
 	});
 });

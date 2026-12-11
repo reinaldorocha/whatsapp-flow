@@ -42,43 +42,44 @@ export const Route = createFileRoute("/dashboard/$organizationSlug/webhooks")({
 const webhookEventOptions = [
 	{
 		value: "message.received",
-		label: "Message received",
-		description: "Incoming WhatsApp messages from selected devices.",
+		label: "Mensagem recebida",
+		description:
+			"Mensagens recebidas do WhatsApp dos dispositivos selecionados.",
 	},
 	{
 		value: "device.status_changed",
-		label: "Device status changed",
-		description: "Connect, disconnect, and status changes.",
+		label: "Status do dispositivo alterado",
+		description: "Conexões, desconexões e mudanças de status.",
 	},
 	{
 		value: "flow.execution.started",
-		label: "Flow execution started",
-		description: "A flow starts processing a contact.",
+		label: "Execução do fluxo iniciada",
+		description: "Um fluxo começa a processar um contato.",
 	},
 	{
 		value: "flow.execution.completed",
-		label: "Flow execution completed",
-		description: "A flow finishes successfully.",
+		label: "Execução do fluxo concluída",
+		description: "Um fluxo termina com sucesso.",
 	},
 	{
 		value: "flow.execution.failed",
-		label: "Flow execution failed",
-		description: "A flow execution fails.",
+		label: "Execução do fluxo falhou",
+		description: "Uma execução de fluxo falha.",
 	},
 	{
 		value: "flow.session.waiting",
-		label: "Flow session waiting",
-		description: "A flow waits for a user reply.",
+		label: "Sessão do fluxo aguardando",
+		description: "Um fluxo aguarda a resposta do usuário.",
 	},
 	{
 		value: "flow.session.resumed",
-		label: "Flow session resumed",
-		description: "A waiting flow resumes after a reply.",
+		label: "Sessão do fluxo retomada",
+		description: "Um fluxo aguardando retoma após uma resposta.",
 	},
 	{
 		value: "flow.session.expired",
-		label: "Flow session expired",
-		description: "A waiting session expires.",
+		label: "Sessão do fluxo expirada",
+		description: "Uma sessão aguardando expira.",
 	},
 ] as const;
 
@@ -129,9 +130,9 @@ function normalizeEventSelection(value: unknown): WebhookEventSelection[] {
 
 function summarizeEvents(value: unknown) {
 	const events = normalizeEventSelection(value);
-	if (events.includes("*")) return "All events";
+	if (events.includes("*")) return "Todos os eventos";
 	if (events.length === 1) return eventLabels[events[0] as WebhookEvent];
-	return `${events.length} events`;
+	return `${events.length} eventos`;
 }
 
 function summarizeSelection(
@@ -141,7 +142,7 @@ function summarizeSelection(
 ) {
 	if (ids.length === 0) return allLabel;
 	if (ids.length === 1) return labels.get(ids[0] ?? "") ?? ids[0];
-	return `${ids.length} selected`;
+	return `${ids.length} selecionados`;
 }
 
 function WebhooksPage() {
@@ -200,10 +201,10 @@ function WebhooksPage() {
 			onSuccess: () => {
 				setDialogOpen(false);
 				resetForm();
-				toast.success("Webhook saved. Start listening to events!");
+				toast.success("Webhook salvo. Comece a escutar os eventos!");
 				refetch();
 			},
-			onError: (e) => toast.error(e.message ?? "Failed to add webhook"),
+			onError: (e) => toast.error(e.message ?? "Falha ao adicionar o webhook"),
 		}),
 	);
 
@@ -212,33 +213,33 @@ function WebhooksPage() {
 			onSuccess: () => {
 				setDialogOpen(false);
 				resetForm();
-				toast.success("Webhook updated");
+				toast.success("Webhook atualizado");
 				refetch();
 			},
-			onError: (e) => toast.error(e.message ?? "Failed to update webhook"),
+			onError: (e) => toast.error(e.message ?? "Falha ao atualizar o webhook"),
 		}),
 	);
 
 	const deleteMut = useMutation(
 		trpc.webhook.deleteEndpoint.mutationOptions({
 			onSuccess: () => {
-				toast.success("Webhook deleted");
+				toast.success("Webhook excluído");
 				refetch();
 			},
-			onError: (e) => toast.error(e.message ?? "Failed to delete webhook"),
+			onError: (e) => toast.error(e.message ?? "Falha ao excluir o webhook"),
 		}),
 	);
 
 	const rollSecretMut = useMutation(
 		trpc.webhook.regenerateSecret.mutationOptions({
 			onSuccess: (data) => {
-				toast.success("Secret regenerated!");
+				toast.success("Segredo regenerado!");
 				refetch();
 				alert(
-					`New secret generated:\n\n${data.secret}\n\nPlease update your server config.`,
+					`Novo segredo gerado:\n\n${data.secret}\n\nAtualize a configuração do seu servidor.`,
 				);
 			},
-			onError: (e) => toast.error(e.message ?? "Failed to regenerate secret"),
+			onError: (e) => toast.error(e.message ?? "Falha ao regenerar o segredo"),
 		}),
 	);
 
@@ -290,7 +291,7 @@ function WebhooksPage() {
 	const columns = [
 		{
 			key: "name",
-			header: "Name",
+			header: "Nome",
 			cell: (row: (typeof webhooks)[0]) => (
 				<span className="cursor-pointer truncate font-medium text-foreground text-xs underline decoration-border decoration-dotted underline-offset-4">
 					{row.name}
@@ -299,7 +300,7 @@ function WebhooksPage() {
 		},
 		{
 			key: "url",
-			header: "Target URL",
+			header: "URL de destino",
 			cell: (row: (typeof webhooks)[0]) => (
 				<span className="block max-w-xs truncate font-mono text-xs">
 					{row.url}
@@ -308,7 +309,7 @@ function WebhooksPage() {
 		},
 		{
 			key: "events",
-			header: "Events",
+			header: "Eventos",
 			cell: (row: (typeof webhooks)[0]) => (
 				<Badge variant="outline" className="h-4 px-1 text-[9px]">
 					{summarizeEvents(row.subscribedEvents)}
@@ -317,27 +318,27 @@ function WebhooksPage() {
 		},
 		{
 			key: "devices",
-			header: "Devices",
+			header: "Dispositivos",
 			cell: (row: (typeof webhooks)[0]) => (
 				<Badge variant="outline" className="h-4 gap-1 px-1 text-[9px]">
 					<Globe className="mr-0.5 h-2.5 w-2.5 text-muted-foreground" />
 					{summarizeSelection(
 						getStringArray(row.deviceIds),
 						deviceLabels,
-						"All devices",
+						"Todos os dispositivos",
 					)}
 				</Badge>
 			),
 		},
 		{
 			key: "flows",
-			header: "Flows",
+			header: "Fluxos",
 			cell: (row: (typeof webhooks)[0]) => (
 				<Badge variant="outline" className="h-4 px-1 text-[9px]">
 					{summarizeSelection(
 						getStringArray(row.flowIds),
 						flowLabels,
-						"All flows",
+						"Todos os fluxos",
 					)}
 				</Badge>
 			),
@@ -350,7 +351,7 @@ function WebhooksPage() {
 					variant={row.isActive ? "default" : "secondary"}
 					className="h-4 px-1 text-[9px]"
 				>
-					{row.isActive ? "Active" : "Disabled"}
+					{row.isActive ? "Ativo" : "Desativado"}
 				</Badge>
 			),
 		},
@@ -369,20 +370,20 @@ function WebhooksPage() {
 					<DropdownMenuContent align="end">
 						<DropdownMenuItem onClick={() => openEditDialog(row)}>
 							<Edit3 className="mr-2 size-3.5" />
-							Edit
+							Editar
 						</DropdownMenuItem>
 						<DropdownMenuItem
 							onClick={() => rollSecretMut.mutate({ id: row.id })}
 						>
 							<RefreshCw className="mr-2 size-3.5" />
-							Roll Secret
+							Regenerar segredo
 						</DropdownMenuItem>
 						<DropdownMenuItem
 							className="text-destructive"
 							onClick={() => {
 								if (
 									confirm(
-										"Are you sure you want to delete this webhook endpoint?",
+										"Tem certeza de que quer excluir este endpoint de webhook?",
 									)
 								) {
 									deleteMut.mutate({ id: row.id });
@@ -390,7 +391,7 @@ function WebhooksPage() {
 							}}
 						>
 							<Trash2 className="mr-2 size-3.5" />
-							Delete
+							Excluir
 						</DropdownMenuItem>
 					</DropdownMenuContent>
 				</DropdownMenu>
@@ -420,27 +421,27 @@ function WebhooksPage() {
 						onClick={openCreateDialog}
 					>
 						<Plus className="size-3.5" />
-						New Endpoint
+						Novo endpoint
 					</DialogTrigger>
 					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
 						<DialogHeader>
 							<DialogTitle>
-								{form.id ? "Edit Webhook" : "Create Webhook"}
+								{form.id ? "Editar webhook" : "Criar webhook"}
 							</DialogTitle>
 							<DialogDescription>
-								Configure an HTTP or HTTPS endpoint and choose which devices,
-								events, and flows should deliver POST requests.
+								Configure um endpoint HTTP ou HTTPS e escolha quais
+								dispositivos, eventos e fluxos devem enviar as requisições POST.
 							</DialogDescription>
 						</DialogHeader>
 						<div className="flex flex-col gap-4">
 							<div className="grid gap-3 sm:grid-cols-2">
 								<div className="flex flex-col gap-1">
 									<label className="font-medium text-xs" htmlFor="wh-name">
-										Endpoint Name
+										Nome do endpoint
 									</label>
 									<Input
 										id="wh-name"
-										placeholder="Production Backend"
+										placeholder="Backend de produção"
 										value={form.name}
 										onChange={(e) =>
 											setForm((current) => ({
@@ -452,11 +453,11 @@ function WebhooksPage() {
 								</div>
 								<div className="flex flex-col gap-1">
 									<label className="font-medium text-xs" htmlFor="wh-url">
-										Payload URL *
+										URL do payload *
 									</label>
 									<Input
 										id="wh-url"
-										placeholder="https://api.yourdomain.com/webhook/wa"
+										placeholder="https://api.seudominio.com/webhook/wa"
 										value={form.url}
 										onChange={(e) =>
 											setForm((current) => ({
@@ -478,20 +479,20 @@ function WebhooksPage() {
 										}))
 									}
 								/>
-								<span>Endpoint is active</span>
+								<span>Endpoint ativo</span>
 							</div>
 
 							<div className="space-y-2">
 								<div>
-									<p className="font-medium text-xs">Events</p>
+									<p className="font-medium text-xs">Eventos</p>
 									<p className="text-[10px] text-muted-foreground">
-										Choose which event types this endpoint receives.
+										Escolha quais tipos de evento este endpoint recebe.
 									</p>
 								</div>
 								<div className="grid gap-2 rounded-md border p-2 sm:grid-cols-2">
 									<div className="flex items-start gap-2 rounded-md p-1.5 text-xs hover:bg-muted/50">
 										<Checkbox
-											aria-label="All events"
+											aria-label="Todos os eventos"
 											checked={form.subscribedEvents.includes("*")}
 											onCheckedChange={(checked) =>
 												setForm((current) => ({
@@ -501,9 +502,11 @@ function WebhooksPage() {
 											}
 										/>
 										<span>
-											<span className="block font-medium">All events</span>
+											<span className="block font-medium">
+												Todos os eventos
+											</span>
 											<span className="text-[10px] text-muted-foreground">
-												Receive every supported webhook event.
+												Receba todos os eventos de webhook suportados.
 											</span>
 										</span>
 									</div>
@@ -533,15 +536,15 @@ function WebhooksPage() {
 							<div className="grid gap-4 sm:grid-cols-2">
 								<div className="space-y-2">
 									<div>
-										<p className="font-medium text-xs">Devices</p>
+										<p className="font-medium text-xs">Dispositivos</p>
 										<p className="text-[10px] text-muted-foreground">
-											No selection means all devices.
+											Nenhuma seleção significa todos os dispositivos.
 										</p>
 									</div>
 									<div className="max-h-52 space-y-1 overflow-y-auto rounded-md border p-2">
 										{devices.length === 0 ? (
 											<p className="p-2 text-muted-foreground text-xs">
-												No devices yet.
+												Nenhum dispositivo ainda.
 											</p>
 										) : (
 											devices.map((device) => (
@@ -550,7 +553,7 @@ function WebhooksPage() {
 													className="flex items-start gap-2 rounded-md p-1.5 text-xs hover:bg-muted/50"
 												>
 													<Checkbox
-														aria-label={`Select device ${device.name}`}
+														aria-label={`Selecionar o dispositivo ${device.name}`}
 														checked={form.deviceIds.includes(device.id)}
 														onCheckedChange={() =>
 															toggleId("deviceIds", device.id)
@@ -561,7 +564,14 @@ function WebhooksPage() {
 															{device.name}
 														</span>
 														<span className="block truncate text-[10px] text-muted-foreground">
-															{device.phoneNumber ?? device.status}
+															{device.phoneNumber ??
+																(device.status === "connected"
+																	? "Conectado"
+																	: device.status === "connecting"
+																		? "Conectando"
+																		: device.status === "disconnected"
+																			? "Desconectado"
+																			: device.status)}
 														</span>
 													</span>
 												</div>
@@ -572,16 +582,16 @@ function WebhooksPage() {
 
 								<div className="space-y-2">
 									<div>
-										<p className="font-medium text-xs">Flows</p>
+										<p className="font-medium text-xs">Fluxos</p>
 										<p className="text-[10px] text-muted-foreground">
-											No selection means all flows. Flow selection only applies
-											to flow events.
+											Nenhuma seleção significa todos os fluxos. A seleção de
+											fluxos só se aplica aos eventos de fluxo.
 										</p>
 									</div>
 									<div className="max-h-52 space-y-1 overflow-y-auto rounded-md border p-2">
 										{flows.length === 0 ? (
 											<p className="p-2 text-muted-foreground text-xs">
-												No flows yet.
+												Nenhum fluxo ainda.
 											</p>
 										) : (
 											flows.map((flow) => (
@@ -590,7 +600,7 @@ function WebhooksPage() {
 													className="flex items-start gap-2 rounded-md p-1.5 text-xs hover:bg-muted/50"
 												>
 													<Checkbox
-														aria-label={`Select flow ${flow.name}`}
+														aria-label={`Selecionar o fluxo ${flow.name}`}
 														checked={form.flowIds.includes(flow.id)}
 														onCheckedChange={() => toggleId("flowIds", flow.id)}
 													/>
@@ -599,7 +609,14 @@ function WebhooksPage() {
 															{flow.name}
 														</span>
 														<span className="block truncate text-[10px] text-muted-foreground">
-															{flow.deviceName ?? flow.status}
+															{flow.deviceName ??
+																(flow.status === "active"
+																	? "Ativo"
+																	: flow.status === "draft"
+																		? "Rascunho"
+																		: flow.status === "paused"
+																			? "Pausado"
+																			: flow.status)}
 														</span>
 													</span>
 												</div>
@@ -611,9 +628,9 @@ function WebhooksPage() {
 
 							<div className="mt-1 rounded-md border bg-muted/20 p-2">
 								<p className="text-[10px] text-muted-foreground leading-relaxed">
-									Requests are secured using an HMAC-SHA256 signature generated
-									with a unique secret. Delivery uses exponential backoff and
-									fails after maximum retries.
+									As requisições são protegidas por uma assinatura HMAC-SHA256
+									gerada com um segredo único. A entrega usa espera exponencial
+									e falha após o máximo de tentativas.
 								</p>
 							</div>
 						</div>
@@ -623,7 +640,7 @@ function WebhooksPage() {
 								size="sm"
 								onClick={() => setDialogOpen(false)}
 							>
-								Cancel
+								Cancelar
 							</Button>
 							<Button
 								size="sm"
@@ -631,10 +648,10 @@ function WebhooksPage() {
 								onClick={saveWebhook}
 							>
 								{isSaving
-									? "Saving..."
+									? "Salvando..."
 									: form.id
-										? "Save changes"
-										: "Create Webhook"}
+										? "Salvar alterações"
+										: "Criar webhook"}
 							</Button>
 						</DialogFooter>
 					</DialogContent>
@@ -648,12 +665,12 @@ function WebhooksPage() {
 					<WebhookIcon className="size-8 opacity-30" />
 					<div className="text-center">
 						<p className="mb-1 font-medium text-foreground/80 text-sm">
-							Listen to events
+							Escute os eventos
 						</p>
 						<p className="mx-auto max-w-sm text-xs">
-							Webhooks are HTTP endpoints that receive events when things
-							happen, like incoming messages, device changes, or flow lifecycle
-							updates.
+							Webhooks são endpoints HTTP que recebem eventos quando algo
+							acontece, como mensagens recebidas, mudanças de dispositivo ou
+							atualizações do ciclo de vida dos fluxos.
 						</p>
 					</div>
 					<Button
@@ -662,7 +679,7 @@ function WebhooksPage() {
 						className="mt-2 text-xs"
 						onClick={openCreateDialog}
 					>
-						Add your first URL
+						Adicionar sua primeira URL
 					</Button>
 				</div>
 			) : (

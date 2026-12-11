@@ -32,25 +32,29 @@ export const Route = createFileRoute("/")({
 const features = [
 	{
 		icon: Smartphone,
-		title: "Connected devices",
+		title: "Dispositivos conectados",
 		description:
-			"Pair WhatsApp devices and keep sessions restored from storage.",
+			"Conecte dispositivos do WhatsApp e mantenha as sessões restauradas do armazenamento.",
 	},
 	{
 		icon: GitBranch,
-		title: "Visual flow builder",
+		title: "Editor visual de fluxos",
 		description:
-			"Compose triggers, replies, waits, and actions without runtime wiring.",
+			"Monte gatilhos, respostas, esperas e ações sem precisar ligar nada na mão.",
 	},
 	{
 		icon: Activity,
-		title: "Execution logs",
+		title: "Registros de execução",
 		description:
-			"Review automation runs, trigger sources, and delivery behavior.",
+			"Revise as execuções das automações, as origens dos gatilhos e o comportamento das entregas.",
 	},
 ] as const;
 
-const steps = ["Connect a device", "Create a flow", "Deploy triggers"];
+const steps = [
+	"Conectar um dispositivo",
+	"Criar um fluxo",
+	"Publicar os gatilhos",
+];
 
 function HomeComponent() {
 	const trpc = useTRPC();
@@ -67,15 +71,17 @@ function HomeComponent() {
 							<div className="space-y-4">
 								<Badge variant="outline" className="px-2 py-1">
 									<Bot className="size-3" />
-									WhatsApp automation builder
+									Editor de automações do WhatsApp
 								</Badge>
 								<div className="space-y-3">
 									<h1 className="max-w-3xl font-semibold text-4xl tracking-tight md:text-6xl">
-										Build and monitor WhatsApp bot flows from one dashboard.
+										Crie e acompanhe fluxos de bot do WhatsApp em um único
+										painel.
 									</h1>
 									<p className="max-w-2xl text-base text-muted-foreground leading-7">
-										Connect devices, design visual automations, and inspect
-										runtime activity with a clean shadcn-style workspace.
+										Conecte dispositivos, desenhe automações visuais e
+										inspecione a atividade em tempo de execução em um espaço de
+										trabalho limpo.
 									</p>
 								</div>
 							</div>
@@ -88,7 +94,7 @@ function HomeComponent() {
 										to="/dashboard"
 										className={cn(buttonVariants({ size: "lg" }))}
 									>
-										Go to dashboard
+										Ir para o painel
 										<ArrowRight className="size-4" />
 									</Link>
 								) : (
@@ -96,7 +102,7 @@ function HomeComponent() {
 										to="/login"
 										className={cn(buttonVariants({ size: "lg" }))}
 									>
-										Sign in
+										Entrar
 										<ArrowRight className="size-4" />
 									</Link>
 								)}
@@ -106,7 +112,7 @@ function HomeComponent() {
 										buttonVariants({ variant: "outline", size: "lg" }),
 									)}
 								>
-									View features
+									Ver recursos
 								</a>
 							</div>
 
@@ -124,10 +130,10 @@ function HomeComponent() {
 							<CardHeader>
 								<CardTitle className="flex items-center gap-2 text-base">
 									<MessageSquare className="size-4 text-primary" />
-									Workspace preview
+									Pré-visualização do espaço de trabalho
 								</CardTitle>
 								<CardDescription>
-									A compact flow from incoming message to automated response.
+									Um fluxo compacto, da mensagem recebida à resposta automática.
 								</CardDescription>
 							</CardHeader>
 							<CardContent className="space-y-4">
@@ -146,12 +152,12 @@ function HomeComponent() {
 								</div>
 								<div className="flex items-center justify-between border bg-background px-3 py-2">
 									<div>
-										<p className="font-medium text-sm">API connection</p>
+										<p className="font-medium text-sm">Conexão com a API</p>
 										{healthCheck.isLoading ? (
 											<Skeleton className="mt-2 h-3 w-36" />
 										) : (
 											<p className="text-muted-foreground text-xs">
-												{healthCheck.data || "No response"}
+												{healthCheck.data || "Sem resposta"}
 											</p>
 										)}
 									</div>
@@ -170,11 +176,11 @@ function HomeComponent() {
 				<section id="features" className="mx-auto max-w-6xl px-4 py-14 md:px-6">
 					<div className="mb-8 max-w-2xl space-y-2">
 						<h2 className="font-semibold text-3xl tracking-tight">
-							A practical bot workspace
+							Um espaço de trabalho prático para bots
 						</h2>
 						<p className="text-muted-foreground text-sm leading-6">
-							The dashboard keeps device management, flow design, and monitoring
-							in one place.
+							O painel reúne o gerenciamento de dispositivos, o desenho de
+							fluxos e o monitoramento em um só lugar.
 						</p>
 					</div>
 					<div className="grid gap-4 md:grid-cols-3">
@@ -196,11 +202,12 @@ function HomeComponent() {
 					<div className="mx-auto grid max-w-6xl gap-6 px-4 py-14 md:grid-cols-[0.8fr_1.2fr] md:items-center md:px-6">
 						<div className="space-y-2">
 							<h2 className="font-semibold text-3xl tracking-tight">
-								From message to response
+								Da mensagem à resposta
 							</h2>
 							<p className="text-muted-foreground text-sm leading-6">
-								Flows start from a trigger, can wait for a contact reply, and
-								finish by sending WhatsApp messages from the connected device.
+								Os fluxos começam por um gatilho, podem aguardar a resposta do
+								contato e terminam enviando mensagens do WhatsApp pelo
+								dispositivo conectado.
 							</p>
 						</div>
 						<div className="grid gap-3 sm:grid-cols-3">

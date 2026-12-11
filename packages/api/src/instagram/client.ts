@@ -63,6 +63,19 @@ export type InstagramButton = {
 	payload?: string | null;
 };
 
+/** Mídia da conta (post/reel/story) para o seletor do gatilho. */
+export type InstagramMediaItem = {
+	id: string;
+	/** IMAGE, VIDEO, CAROUSEL_ALBUM, STORIES etc. (como a Meta devolve). */
+	mediaType: string | null;
+	mediaUrl: string | null;
+	thumbnailUrl: string | null;
+	caption: string | null;
+	permalink: string | null;
+	timestamp: string | null;
+	isStory: boolean;
+};
+
 export type InstagramDmInput = {
 	igUserId: string;
 	accessToken: string;
@@ -104,6 +117,23 @@ export interface InstagramClient {
 		accessToken: string;
 		text: string;
 	}): Promise<{ id: string | null }>;
+	/** Reage com emoji a uma DM recebida (sender_action react). */
+	sendReaction(input: {
+		igUserId: string;
+		recipientId: string;
+		accessToken: string;
+		messageId: string;
+		emoji: string;
+	}): Promise<{ messageId: string | null }>;
+	/**
+	 * Lista posts/reels e stories ativos da conta (seletor de mídia do
+	 * gatilho, como o /api/media do UaiFlow). Stories vêm primeiro; se uma
+	 * das duas chamadas falhar, devolve a outra.
+	 */
+	listMedia(input: {
+		igUserId: string;
+		accessToken: string;
+	}): Promise<InstagramMediaItem[]>;
 }
 
 export function createInstagramClient(
@@ -421,6 +451,89 @@ export function createInstagramClient(
 				{ method: "POST", body: JSON.stringify({ message: input.text }) },
 			);
 			return { id: result.id ?? null };
+		},
+
+		async sendReaction(input) {
+			const result = await graphFetch<{ message_id?: string }>(
+				new URL(`${graphBase}/${input.igUserId}/messages`),
+				input.accessToken,
+				{
+					method: "POST",
+					body: JSON.stringify({
+						recipient: { id: input.recipientId },
+						sender_action: "react",
+						payload: {
+							message_id: input.messageId,
+							reaction: input.emoji,
+						},
+					}),
+				},
+			);
+			return { messageId: result.message_id ?? null };
+		},
+
+		async listMedia(input) {
+			type RawMedia = {
+				id?: string | number;
+				media_type?: string;
+				media_url?: string;
+				thumbnail_url?: string;
+				caption?: string;
+				permalink?: string;
+				timestamp?: string;
+			};
+			const mediaUrl = new URL(`${graphBase}/${input.igUserId}/media`);
+			mediaUrl.searchParams.set(
+				"fields",
+				"id,media_type,media_url,thumbnail_url,caption,permalink,timestamp",
+			);
+			mediaUrl.searchParams.set("limit", "50");
+			const storiesUrl = new URL(`${graphBase}/${input.igUserId}/stories`);
+			storiesUrl.searchParams.set(
+				"fields",
+				"id,media_type,media_url,thumbnail_url,caption,permalink,timestamp",
+			);
+			const [mediaResult, storiesResult] = await Promise.allSettled([
+				graphFetch<{ data?: RawMedia[] }>(mediaUrl, input.accessToken),
+				graphFetch<{ data?: RawMedia[] }>(storiesUrl, input.accessToken),
+			]);
+			if (
+				mediaResult.status === "rejected" &&
+				storiesResult.status === "rejected"
+			) {
+				throw mediaResult.reason instanceof Error
+					? mediaResult.reason
+					: new Error("Não consegui carregar posts, reels e stories");
+			}
+			const normalize = (
+				item: RawMedia,
+				isStory: boolean,
+			): InstagramMediaItem | null =>
+				item.id == null
+					? null
+					: {
+							id: String(item.id),
+							mediaType: isStory ? "STORIES" : (item.media_type ?? null),
+							mediaUrl: item.media_url ?? null,
+							thumbnailUrl: item.thumbnail_url ?? null,
+							caption: item.caption ?? null,
+							permalink: item.permalink ?? null,
+							timestamp: item.timestamp ?? null,
+							isStory,
+						};
+			const stories =
+				storiesResult.status === "fulfilled"
+					? (storiesResult.value.data ?? [])
+							.map((item) => normalize(item, true))
+							.filter((item): item is InstagramMediaItem => item != null)
+					: [];
+			const media =
+				mediaResult.status === "fulfilled"
+					? (mediaResult.value.data ?? [])
+							.map((item) => normalize(item, false))
+							.filter((item): item is InstagramMediaItem => item != null)
+					: [];
+			return [...stories, ...media];
 		},
 	};
 }

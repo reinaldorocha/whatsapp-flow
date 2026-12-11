@@ -74,6 +74,26 @@ const statusConfig: Record<
 	waiting: { icon: Clock, color: "text-yellow-500" },
 };
 
+const statusLabels: Record<string, string> = {
+	completed: "Concluído",
+	failed: "Falhou",
+	running: "Executando",
+	waiting: "Aguardando",
+	success: "Sucesso",
+	error: "Erro",
+	active: "Ativa",
+	expired: "Expirada",
+	cancelled: "Cancelada",
+};
+
+const triggerSourceLabels: Record<string, string> = {
+	getfy: "Getfy",
+	instagram: "Instagram",
+	message: "Mensagem",
+	schedule: "Agendamento",
+	webhook: "Webhook",
+};
+
 const statusVariants: Record<
 	string,
 	"default" | "secondary" | "destructive" | "outline"
@@ -204,7 +224,7 @@ function LogDetailPanel({
 	if (!log) {
 		return (
 			<div className="flex h-full items-center justify-center p-6 text-muted-foreground text-xs">
-				Log not found.
+				Registro não encontrado.
 			</div>
 		);
 	}
@@ -212,7 +232,7 @@ function LogDetailPanel({
 	return (
 		<Card className="h-full rounded-none border-0 border-l bg-card/80 py-0 ring-0">
 			<CardHeader className="border-b px-4 py-4">
-				<CardTitle className="text-sm">Execution detail</CardTitle>
+				<CardTitle className="text-sm">Detalhes da execução</CardTitle>
 				<p className="font-mono text-muted-foreground text-xs">
 					{log.contactNumber}
 				</p>
@@ -222,12 +242,12 @@ function LogDetailPanel({
 					<div className="flex items-center justify-between rounded-lg border bg-background p-3">
 						<span className="text-muted-foreground text-xs">Status</span>
 						<Badge variant={statusVariants[log.status] ?? "secondary"}>
-							{log.status}
+							{statusLabels[log.status] ?? log.status}
 						</Badge>
 					</div>
 					<div className="rounded-lg border bg-background p-3 text-xs">
 						<p className="text-[10px] text-muted-foreground uppercase tracking-wide">
-							Flow
+							Fluxo
 						</p>
 						<Link
 							to="/dashboard/$organizationSlug/flows/$flowId"
@@ -242,7 +262,7 @@ function LogDetailPanel({
 					</div>
 					<div className="rounded-lg border bg-background p-3 text-xs">
 						<p className="text-[10px] text-muted-foreground uppercase tracking-wide">
-							Device
+							Dispositivo
 						</p>
 						<p className="mt-1 flex items-center gap-1.5 font-medium">
 							<Smartphone className="size-3 text-muted-foreground" />
@@ -251,25 +271,31 @@ function LogDetailPanel({
 					</div>
 					<div className="rounded-lg border bg-background p-3 text-xs">
 						<p className="text-[10px] text-muted-foreground uppercase tracking-wide">
-							Trigger
+							Gatilho
 						</p>
-						<p className="mt-1 font-medium">{log.triggerSource}</p>
+						<p className="mt-1 font-medium">
+							{triggerSourceLabels[log.triggerSource] ?? log.triggerSource}
+						</p>
 					</div>
 				</div>
 
 				{log.sessionId && (
 					<div className="rounded-lg border border-yellow-500/30 bg-yellow-500/5 p-3 text-xs">
 						<p className="font-medium text-yellow-700 dark:text-yellow-400">
-							Session · {log.sessionStatus}
+							Sessão ·{" "}
+							{log.sessionStatus
+								? (statusLabels[log.sessionStatus] ?? log.sessionStatus)
+								: ""}
 						</p>
 						{log.waitingNodeId && (
 							<p className="mt-1 text-muted-foreground">
-								Waiting at: {resolveNodeLabel(log.waitingNodeId, nodes)}
+								Aguardando em: {resolveNodeLabel(log.waitingNodeId, nodes)}
 							</p>
 						)}
 						{log.sessionExpiresAt && (
 							<p className="mt-1 text-muted-foreground">
-								Expires: {new Date(log.sessionExpiresAt).toLocaleString()}
+								Expira em:{" "}
+								{new Date(log.sessionExpiresAt).toLocaleString("pt-BR")}
 							</p>
 						)}
 						<Link
@@ -283,7 +309,7 @@ function LogDetailPanel({
 								"mt-2 h-7 w-full text-xs",
 							)}
 						>
-							View sessions
+							Ver sessões
 						</Link>
 					</div>
 				)}
@@ -296,7 +322,9 @@ function LogDetailPanel({
 
 				{events.length > 0 && (
 					<div>
-						<p className="mb-2 font-medium text-xs">Execution timeline</p>
+						<p className="mb-2 font-medium text-xs">
+							Linha do tempo da execução
+						</p>
 						<div className="space-y-1.5">
 							{events.map((event) => {
 								const payload = normalizePayload(event.payload);
@@ -314,7 +342,7 @@ function LogDetailPanel({
 												{formatEventType(event.type)}
 											</span>
 											<span className="text-[10px] text-muted-foreground">
-												{new Date(event.createdAt).toLocaleTimeString()}
+												{new Date(event.createdAt).toLocaleTimeString("pt-BR")}
 											</span>
 										</div>
 										{event.nodeId && (
@@ -329,7 +357,7 @@ function LogDetailPanel({
 										)}
 										{maskedPreview && (
 											<p className="mt-1 font-mono text-muted-foreground">
-												Reply: {maskedPreview}
+												Resposta: {maskedPreview}
 											</p>
 										)}
 									</div>
@@ -341,7 +369,7 @@ function LogDetailPanel({
 
 				{nodeResults.length > 0 && (
 					<div>
-						<p className="mb-2 font-medium text-xs">Node progress</p>
+						<p className="mb-2 font-medium text-xs">Progresso dos blocos</p>
 						<div className="space-y-1.5">
 							{nodeResults.map((result, index) => (
 								<div
@@ -358,7 +386,7 @@ function LogDetailPanel({
 											}
 											className="h-4 px-1.5 text-[9px]"
 										>
-											{result.status}
+											{statusLabels[result.status] ?? result.status}
 										</Badge>
 									</div>
 									<p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
@@ -390,7 +418,7 @@ function LogDetailPanel({
 							)}
 						>
 							<Inbox className="size-3.5" />
-							Open conversation
+							Abrir conversa
 						</Link>
 					)}
 					{log.contactId && (
@@ -404,7 +432,7 @@ function LogDetailPanel({
 							)}
 						>
 							<User className="size-3.5" />
-							View contact
+							Ver contato
 						</Link>
 					)}
 					<Link
@@ -416,7 +444,7 @@ function LogDetailPanel({
 						)}
 					>
 						<MessageSquare className="size-3.5" />
-						Open flow
+						Abrir fluxo
 					</Link>
 				</div>
 			</CardContent>
@@ -472,9 +500,12 @@ export function FlowLogsView({
 							<div className="flex flex-col items-center gap-3 py-16">
 								<Clock className="size-10 text-muted-foreground/50" />
 								<div className="space-y-1 text-center">
-									<p className="font-medium text-sm">No execution logs yet</p>
+									<p className="font-medium text-sm">
+										Nenhum registro de execução ainda
+									</p>
 									<p className="text-muted-foreground text-xs">
-										Logs appear when a flow processes a WhatsApp message.
+										Os registros aparecem quando um fluxo processa uma mensagem
+										do WhatsApp.
 									</p>
 								</div>
 							</div>
@@ -483,12 +514,12 @@ export function FlowLogsView({
 								<TableHeader>
 									<TableRow>
 										<TableHead>Status</TableHead>
-										{!flowId && <TableHead>Flow</TableHead>}
-										<TableHead>Contact</TableHead>
-										<TableHead>Trigger</TableHead>
-										<TableHead>Progress</TableHead>
-										<TableHead>Started</TableHead>
-										<TableHead>Duration</TableHead>
+										{!flowId && <TableHead>Fluxo</TableHead>}
+										<TableHead>Contato</TableHead>
+										<TableHead>Gatilho</TableHead>
+										<TableHead>Progresso</TableHead>
+										<TableHead>Iniciado em</TableHead>
+										<TableHead>Duração</TableHead>
 									</TableRow>
 								</TableHeader>
 								<TableBody>
@@ -521,7 +552,7 @@ export function FlowLogsView({
 																	"animate-spin",
 															)}
 														/>
-														{log.status}
+														{statusLabels[log.status] ?? log.status}
 													</Badge>
 												</TableCell>
 												{!flowId && (
@@ -543,21 +574,24 @@ export function FlowLogsView({
 													<ContactCell log={log} />
 												</TableCell>
 												<TableCell className="text-muted-foreground text-xs">
-													{log.triggerSource}
+													{triggerSourceLabels[log.triggerSource] ??
+														log.triggerSource}
 												</TableCell>
 												<TableCell className="text-muted-foreground text-xs">
-													{progress > 0 ? `${progress} nodes` : "—"}
+													{progress > 0
+														? `${progress} bloco${progress === 1 ? "" : "s"}`
+														: "—"}
 													{log.sessionId && (
 														<Badge
 															variant="outline"
 															className="ml-1.5 h-4 px-1 text-[9px]"
 														>
-															session
+															sessão
 														</Badge>
 													)}
 												</TableCell>
 												<TableCell className="text-muted-foreground text-xs">
-													{new Date(log.startedAt).toLocaleString()}
+													{new Date(log.startedAt).toLocaleString("pt-BR")}
 												</TableCell>
 												<TableCell className="text-muted-foreground text-xs">
 													{formatDuration(log.startedAt, log.completedAt)}
@@ -576,8 +610,8 @@ export function FlowLogsView({
 						<LogDetailPanel logId={selectedLog.id} flowNodes={flowNodes} />
 					) : (
 						<div className="flex h-full items-center justify-center p-6 text-center text-muted-foreground text-xs">
-							Select a log to see node progress, active session, and links to
-							contact or inbox.
+							Selecione um registro para ver o progresso dos blocos, a sessão
+							ativa e links para o contato ou a caixa de entrada.
 						</div>
 					)}
 				</div>

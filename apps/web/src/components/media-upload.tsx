@@ -31,7 +31,7 @@ function isImageUrl(url: string) {
 
 export function MediaUpload({
 	accept,
-	label = "Media",
+	label = "Mídia",
 	value,
 	onUploaded,
 	onUrlChange,
@@ -50,7 +50,7 @@ export function MediaUpload({
 		setError(null);
 		const maxBytes = maxSizeMb * 1024 * 1024;
 		if (file.size > maxBytes) {
-			setError(`File too large (max ${maxSizeMb} MB)`);
+			setError(`Arquivo muito grande (máx. ${maxSizeMb} MB)`);
 			return;
 		}
 
@@ -73,7 +73,7 @@ export function MediaUpload({
 					method: uploadMethod,
 					body: formData,
 				});
-				if (!res.ok) throw new Error(`Upload failed: ${res.status}`);
+				if (!res.ok) throw new Error(`Falha no envio: ${res.status}`);
 			} else {
 				const res = await fetch(uploadUrl, {
 					method: "POST",
@@ -81,7 +81,7 @@ export function MediaUpload({
 					headers: { "Content-Type": file.type },
 					credentials: "include",
 				});
-				if (!res.ok) throw new Error(`Upload failed: ${res.status}`);
+				if (!res.ok) throw new Error(`Falha no envio: ${res.status}`);
 			}
 
 			onUploaded({
@@ -91,7 +91,7 @@ export function MediaUpload({
 				fileName: file.name,
 			});
 		} catch (err) {
-			setError(err instanceof Error ? err.message : "Upload failed");
+			setError(err instanceof Error ? err.message : "Falha no envio");
 		} finally {
 			setUploading(false);
 		}
@@ -137,17 +137,17 @@ export function MediaUpload({
 				) : value && isImageUrl(value) ? (
 					<img
 						src={value}
-						alt="preview"
+						alt="pré-visualização"
 						className="max-h-20 rounded object-cover"
 					/>
 				) : (
 					<>
 						<Upload className="size-4 text-muted-foreground" />
 						<span className="text-[10px] text-muted-foreground">
-							{label} · drag & drop or click
+							{label} · arraste e solte ou clique
 						</span>
 						<span className="text-[9px] text-muted-foreground/70">
-							max {maxSizeMb} MB
+							máx. {maxSizeMb} MB
 						</span>
 					</>
 				)}

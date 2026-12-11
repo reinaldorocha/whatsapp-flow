@@ -32,6 +32,8 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import { sendGenericEmail } from "../email";
 import {
 	executeInstagramNode,
+	getInstagramBranchOptions,
+	IG_CONNECT_FLOW_TYPE,
 	type InstagramExecutionContext,
 	isInstagramNodeType,
 } from "../instagram/node-actions";
@@ -122,6 +124,10 @@ type ExecutionContext = TemplateContext & {
 	interactiveOptions?: InteractiveOption[];
 	/** Saída (true/false) já avaliada dos blocos de condição, por nodeId. */
 	branchByNodeId?: Map<string, "true" | "false">;
+	/** Blocos IG que realmente enviaram opções e aguardam resposta. */
+	waitingReplyNodeIds?: Set<string>;
+	/** Sessão em execução (retomada/delay), p/ transferir no conectar. */
+	sessionId?: string;
 	/** Contexto do canal Instagram (fluxo disparado por comentário/DM). */
 	instagram?: InstagramExecutionContext | null;
 	instagramAccessToken?: string | null;
@@ -163,6 +169,9 @@ type ExecutionOptions = {
 	triggerProviderMessageId?: string;
 	/** Variáveis iniciais do fluxo (ex.: dados do pedido do Getfy). */
 	variables?: Record<string, string>;
+	/** Sessão a transferir (conectar automação a partir de uma espera). */
+	previousSessionId?: string;
+	claimJobId?: string | null;
 };
 
 type ExecutionResult = {
@@ -226,13 +235,37 @@ export function isInteractiveNode(type: string) {
 		type === "send-button" ||
 		type === "send-list" ||
 		type === "send-quick-reply" ||
-		type === "send-poll"
+		type === "send-poll" ||
+		// Instagram: ramifica conforme botão de payload/resposta rápida.
+		// (Botão só de link não tem opção e não aguarda resposta.)
+		type === "ig-button-message" ||
+		type === "ig-quick-replies" ||
+		type === "ig-follower-condition"
 	);
+}
+
+/** true quando o bloco realmente aguarda uma escolha da pessoa. */
+export function hasBranchOptions(node: FlowNode) {
+	return getInteractiveOptions(node).length > 0;
 }
 
 export function getInteractiveOptions(node: FlowNode): InteractiveOption[] {
 	if (!isInteractiveNode(node.type)) return [];
 	const data = node.data;
+	if (
+		node.type === "ig-button-message" ||
+		node.type === "ig-quick-replies" ||
+		node.type === "ig-follower-condition"
+	) {
+		return getInstagramBranchOptions(node.type, data, node.id).map(
+			(option, index) => ({
+				handle: `option:${option.id}`,
+				id: option.id,
+				text: option.text.trim(),
+				index: index + 1,
+			}),
+		);
+	}
 	const options =
 		node.type === "send-list"
 			? (
@@ -537,6 +570,7 @@ export function instagramContextFromVariables(
 		igsid,
 		commentId: variables._ig_comment_id || null,
 		privateReplyUsed: variables._ig_private_reply_used === "1",
+		lastMessageId: variables._ig_message_id || null,
 	};
 }
 
@@ -588,6 +622,7 @@ async function executeNode(node: FlowNode, ctx: ExecutionContext) {
 			const result = await executeInstagramNode({
 				type,
 				data,
+				nodeId: node.id,
 				context: ctx.instagram ?? null,
 				accessToken: ctx.instagramAccessToken ?? null,
 				client: createInstagramClientFromEnv(),
@@ -600,6 +635,10 @@ async function executeNode(node: FlowNode, ctx: ExecutionContext) {
 			if (result.branch) {
 				ctx.branchByNodeId ??= new Map();
 				ctx.branchByNodeId.set(node.id, result.branch);
+			}
+			if (result.waitingReply) {
+				ctx.waitingReplyNodeIds ??= new Set();
+				ctx.waitingReplyNodeIds.add(node.id);
 			}
 			ctx.nodeResults.push({
 				nodeId: node.id,
@@ -898,7 +937,7 @@ async function executeNode(node: FlowNode, ctx: ExecutionContext) {
 				return true;
 			}
 			case "delay": {
-				const seconds = Number(data.delaySeconds ?? 0);
+				const seconds = resolveDelaySeconds(data);
 				if (seconds > 0) {
 					await new Promise((resolve) =>
 						setTimeout(resolve, Math.min(seconds * 1000, 60_000)),
@@ -1026,6 +1065,81 @@ async function executeNode(node: FlowNode, ctx: ExecutionContext) {
 					error: result.error,
 				});
 				return result.ok;
+			}
+			case IG_CONNECT_FLOW_TYPE: {
+				// Conectar automação (automationLink do UaiFlow): pula para
+				// outro fluxo da mesma conta/dispositivo, com as mesmas
+				// variáveis e contato. É bloco final: o fluxo atual não
+				// continua depois dele (ver runFlowNodes).
+				const targetFlowId = String(data.igTargetFlowId ?? "").trim();
+				if (!targetFlowId) {
+					ctx.nodeResults.push({
+						nodeId: node.id,
+						status: "error",
+						error: "O bloco Conectar automação precisa do fluxo de destino",
+					});
+					return false;
+				}
+				const hops = Number(ctx.variables._flow_hops ?? 0);
+				if (!Number.isFinite(hops) || hops >= 5) {
+					ctx.nodeResults.push({
+						nodeId: node.id,
+						status: "error",
+						error: "Limite de conexões entre fluxos atingido (possível ciclo)",
+					});
+					return false;
+				}
+				const [target] = await db
+					.select()
+					.from(flow)
+					.where(eq(flow.id, targetFlowId))
+					.limit(1);
+				if (!target || target.deviceId !== ctx.deviceId) {
+					ctx.nodeResults.push({
+						nodeId: node.id,
+						status: "error",
+						error: "Fluxo de destino não encontrado nesta conta/dispositivo",
+					});
+					return false;
+				}
+				if (target.status !== "active") {
+					ctx.nodeResults.push({
+						nodeId: node.id,
+						status: "error",
+						error: `O fluxo de destino "${target.name}" precisa estar ativo para receber a conexão`,
+					});
+					return false;
+				}
+				const execution = await executeFlow(
+					target,
+					ctx.contactNumber,
+					ctx.incomingText,
+					{
+						triggerSource: ctx.instagram ? "instagram" : "message",
+						replyJid: ctx.replyJid,
+						contactKey: ctx.contactKey,
+						variables: {
+							...ctx.variables,
+							_flow_hops: String(hops + 1),
+							automation_name: target.name,
+						},
+						triggerMessageKey: ctx.triggerMessageKey,
+						triggerProviderMessageId: ctx.triggerProviderMessageId,
+						previousSessionId: ctx.sessionId,
+						claimJobId: ctx.claimJobId,
+					},
+				);
+				const ok =
+					execution.status === "completed" || execution.status === "waiting";
+				ctx.nodeResults.push({
+					nodeId: node.id,
+					status: ok ? "success" : "error",
+					output: `conectar-automacao:${target.name}:${execution.status}`,
+					error: ok
+						? undefined
+						: (execution.error ?? "O fluxo de destino falhou ao executar"),
+				});
+				return ok;
 			}
 			case "end":
 			case "condition":
@@ -1754,7 +1868,15 @@ async function runFlowNodes({
 		});
 		if (!ok) hasError = true;
 
-		if (ok && isInteractiveNode(item.node.type)) {
+		if (
+			ok &&
+			isInteractiveNode(item.node.type) &&
+			hasBranchOptions(item.node) &&
+			// Bloco IG só aguarda se enviou as opções (ex.: portão de
+			// seguidor não aguarda quando a pessoa já segue).
+			(!item.node.type.startsWith("ig-") ||
+				ctx.waitingReplyNodeIds?.has(item.node.id))
+		) {
 			const session = await createWaitingSession(
 				item.node,
 				adjacency,
@@ -1804,7 +1926,7 @@ async function runFlowNodes({
 			continue;
 		}
 
-		if (item.node.type !== "end") {
+		if (item.node.type !== "end" && item.node.type !== IG_CONNECT_FLOW_TYPE) {
 			for (const node of getNextNodes(item.node.id, adjacency, nodes)) {
 				queue.push({ node });
 			}
@@ -1814,10 +1936,39 @@ async function runFlowNodes({
 	return { status: "completed", hasError };
 }
 
-function getDelaySeconds(node: FlowNode) {
-	const seconds = Number(node.data.delaySeconds ?? 0);
+/**
+ * Tempo do bloco Aguardar. Além do legado `delaySeconds`, aceita as opções
+ * do UaiFlow: modo fixo ou aleatório (min/max) e unidade
+ * segundos/minutos/horas.
+ */
+export function resolveDelaySeconds(
+	data: Record<string, unknown>,
+	random: () => number = Math.random,
+): number {
+	const unitMultiplier =
+		data.delayUnit === "hours" ? 3600 : data.delayUnit === "minutes" ? 60 : 1;
+	const amount = (value: unknown) => {
+		const parsed = Number(value ?? 0);
+		return Number.isFinite(parsed) && parsed > 0
+			? Math.floor(parsed) * unitMultiplier
+			: 0;
+	};
+	if (data.delayMode === "random") {
+		const min = amount(data.delayMin);
+		const max = amount(data.delayMax);
+		if (max <= min) return min;
+		return min + Math.floor(random() * (max - min + 1));
+	}
+	if (data.delayMode === "fixed" && data.delayValue != null) {
+		return amount(data.delayValue);
+	}
+	const seconds = Number(data.delaySeconds ?? 0);
 	if (!Number.isFinite(seconds)) return 0;
-	return Math.max(0, seconds);
+	return Math.max(0, Math.floor(seconds));
+}
+
+function getDelaySeconds(node: FlowNode) {
+	return resolveDelaySeconds(node.data);
 }
 
 async function scheduleDelayContinuation(
@@ -2059,7 +2210,7 @@ async function createWaitingSession(
 	ctx: ExecutionContext,
 	previousSessionId?: string,
 ) {
-	const interactive = isInteractiveNode(node.type);
+	const interactive = isInteractiveNode(node.type) && hasBranchOptions(node);
 	const timeoutMinutes = Math.min(
 		Math.max(Number(node.data.timeoutMinutes ?? 1440), 1),
 		10_080,
@@ -2248,6 +2399,7 @@ export async function resumeWaitingSession(
 	replyJid = `${contactNumber}@s.whatsapp.net`,
 	triggerRef?: ProviderMessageRef,
 	reply?: IncomingReplyDescriptor,
+	instagramMessageId?: string | null,
 ): Promise<ExecutionResult | null> {
 	const contactKey = derivePrivateIdentityKey({
 		jid: replyJid,
@@ -2269,7 +2421,14 @@ export async function resumeWaitingSession(
 
 	const claimed = await claimWaitingSession(waiting);
 	if (!claimed) return null;
-	return resumeFlowSession(claimed, incomingText, replyJid, triggerRef, reply);
+	return resumeFlowSession(
+		claimed,
+		incomingText,
+		replyJid,
+		triggerRef,
+		reply,
+		instagramMessageId,
+	);
 }
 
 export async function resumeWaitingSessionById(
@@ -2367,6 +2526,7 @@ async function resumeFlowSession(
 	replyJid: string,
 	triggerRef?: ProviderMessageRef,
 	reply?: IncomingReplyDescriptor,
+	instagramMessageId?: string | null,
 ): Promise<ExecutionResult> {
 	const [flowRow] = await db
 		.select()
@@ -2407,6 +2567,7 @@ async function resumeFlowSession(
 	}
 
 	const variables = normalizeVariables(session.variables);
+	if (instagramMessageId) variables._ig_message_id = instagramMessageId;
 	const nodeResults = normalizeNodeResults(session.nodeResults);
 	let startNodes: FlowNode[];
 
@@ -2476,14 +2637,19 @@ async function resumeFlowSession(
 		const snapshotTargets = selectedFromSnapshot
 			? getInteractiveWaitSnapshotTargets(selectedFromSnapshot, nodes)
 			: null;
-		startNodes = snapshotTargets
-			? snapshotTargets.nodes
-			: getNextNodes(
-					(waitingNode as FlowNode).id,
-					adjacency,
-					nodes,
-					selected.handle,
-				);
+		// Portão de seguidor: o toque em "Já Segui" reexecuta a condição
+		// (confere de novo; se ainda não segue, o portão é reenviado).
+		startNodes =
+			waitingNode?.type === "ig-follower-condition"
+				? [waitingNode]
+				: snapshotTargets
+					? snapshotTargets.nodes
+					: getNextNodes(
+							(waitingNode as FlowNode).id,
+							adjacency,
+							nodes,
+							selected.handle,
+						);
 
 		await recordFlowExecutionEvent({
 			executionLogId: session.executionLogId,
@@ -2505,7 +2671,9 @@ async function resumeFlowSession(
 
 		if (
 			startNodes.length === 0 ||
-			(snapshotTargets && snapshotTargets.missingNodeIds.length > 0)
+			(waitingNode?.type !== "ig-follower-condition" &&
+				snapshotTargets &&
+				snapshotTargets.missingNodeIds.length > 0)
 		) {
 			const error = interactiveWaitContext
 				? getWaitingBranchMissingError(
@@ -2576,6 +2744,7 @@ async function resumeFlowSession(
 		nodeResults,
 		instagram: instagramContextFromVariables(variables),
 		claimJobId: session.claimJobId,
+		sessionId: session.id,
 		triggerMessageKey: triggerRef?.messageKey,
 		triggerProviderMessageId: triggerRef?.providerMessageId,
 	};
@@ -2802,6 +2971,7 @@ export async function continueFlowExecution(
 		nodeResults,
 		instagram: instagramContextFromVariables(variables),
 		claimJobId: session?.claimJobId,
+		sessionId: session?.id,
 		triggerMessageKey: input.triggerMessageKey,
 		triggerProviderMessageId: input.triggerProviderMessageId,
 	};
@@ -2980,6 +3150,8 @@ export async function executeFlow(
 		instagram: instagramContextFromVariables(options.variables ?? {}),
 		triggerMessageKey: options.triggerMessageKey,
 		triggerProviderMessageId: options.triggerProviderMessageId,
+		claimJobId: options.claimJobId,
+		sessionId: options.previousSessionId,
 	};
 
 	const [createdLog] = await db
@@ -3023,6 +3195,7 @@ export async function executeFlow(
 		edges,
 		startNodes: getNextNodes(triggerNode.id, adjacency, nodes),
 		ctx,
+		previousSessionId: options.previousSessionId,
 	});
 
 	if (result.status === "waiting") {

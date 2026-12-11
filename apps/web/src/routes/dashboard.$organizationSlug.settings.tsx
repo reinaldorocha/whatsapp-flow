@@ -161,7 +161,7 @@ type ProviderForm = {
 
 const emptyBrandingForm: BrandingForm = {
 	appName: "WhatsApp Flow",
-	appTagline: "Automation builder",
+	appTagline: "Editor de automações",
 	logoUrl: "",
 	faviconUrl: "",
 	primaryColor: "",
@@ -288,7 +288,7 @@ function providerToForm(
 	if (!provider) {
 		return isOAuthProviderId(providerId)
 			? defaultProviderForms[providerId]
-			: oidcProviderForm(providerId, "OIDC Connection", 10);
+			: oidcProviderForm(providerId, "Conexão OIDC", 10);
 	}
 
 	const fallback = isOAuthProviderId(provider.providerId)
@@ -329,7 +329,7 @@ function splitScopes(value: string) {
 }
 
 function providerCallbackUrl(form: ProviderForm) {
-	if (!form.providerId) return "Create an OIDC connection first";
+	if (!form.providerId) return "Crie uma conexão OIDC primeiro";
 	return form.type === "oidc"
 		? `/api/auth/oauth2/callback/${form.providerId}`
 		: `/api/auth/callback/${form.providerId}`;
@@ -343,8 +343,8 @@ function providerStatusLabel(
 	provider: { enabled: boolean } | undefined,
 	configured: boolean,
 ) {
-	if (!configured) return "Not configured";
-	return provider?.enabled ? "Enabled" : "Disabled";
+	if (!configured) return "Não configurado";
+	return provider?.enabled ? "Ativado" : "Desativado";
 }
 
 function providerStatusVariant(
@@ -356,9 +356,9 @@ function providerStatusVariant(
 }
 
 function smtpSourceLabel(source?: string) {
-	if (source === "database") return "Database";
-	if (source === "environment") return "Environment fallback";
-	return "Not configured";
+	if (source === "database") return "Banco de dados";
+	if (source === "environment") return "Reserva do ambiente";
+	return "Não configurado";
 }
 
 function smtpSourceVariant(source?: string) {
@@ -411,11 +411,188 @@ function auditStatusVariant(status: EnterpriseAuditCheck["status"]) {
 }
 
 function auditStatusLabel(status: EnterpriseAuditCheck["status"]) {
-	return status.charAt(0).toUpperCase() + status.slice(1);
+	return { pass: "Aprovado", warn: "Alerta", fail: "Falhou", manual: "Manual" }[
+		status
+	];
 }
 
 function auditCategoryLabel(category: EnterpriseAuditCheck["category"]) {
-	return category.charAt(0).toUpperCase() + category.slice(1);
+	return {
+		security: "Segurança",
+		reliability: "Confiabilidade",
+		operations: "Operações",
+		data: "Dados",
+		auth: "Autenticação",
+	}[category];
+}
+
+const auditCheckText: Record<
+	string,
+	{ title: string; recommendation: string }
+> = {
+	"runtime-production-mode": {
+		title: "O ambiente de execução está explícito",
+		recommendation:
+			"Rode as implantações de produção com NODE_ENV=production e valide as variáveis de ambiente durante o lançamento.",
+	},
+	"settings-encryption-key": {
+		title: "A chave de criptografia de segredos está configurada",
+		recommendation:
+			"Configure uma SETTINGS_ENCRYPTION_KEY forte antes de guardar segredos criptografados de OAuth, OIDC, Meta ou Baileys.",
+	},
+	"admin-bootstrap": {
+		title: "O administrador inicial está configurado",
+		recommendation:
+			"Mantenha pelo menos um caminho de administrador inicial auditado e migre o acesso de longo prazo para papéis de administrador persistidos.",
+	},
+	"storage-driver": {
+		title: "A escolha de armazenamento de mídia está explícita",
+		recommendation:
+			"Defina STORAGE_DRIVER explicitamente em produção. Use armazenamento compatível com S3 para mídia durável com várias réplicas, ou escolha o local de propósito em implantações de nó único.",
+	},
+	"storage-durability": {
+		title: "O armazenamento de mídia é durável em produção",
+		recommendation:
+			"Use armazenamento de objetos durável compatível com S3 para a mídia de produção ao rodar várias réplicas ou computação efêmera.",
+	},
+	"baileys-session-encryption": {
+		title: "O estado da sessão Baileys usa armazenamento criptografado",
+		recommendation:
+			"Reconecte os dispositivos Baileys ou deixe os ativos salvarem as credenciais para o estado de autenticação migrar para o armazenamento criptografado de segredos, e depois verifique se não restam linhas de sessão em texto puro.",
+	},
+	"meta-secret-storage": {
+		title: "Os segredos do provedor Meta usam armazenamento criptografado",
+		recommendation:
+			"Continue mantendo os valores dos tokens só no servidor e mostre na interface apenas metadados não secretos.",
+	},
+	"meta-graph-timeouts": {
+		title:
+			"As chamadas à Graph da Meta têm política de tempo limite e repetição",
+		recommendation:
+			"Acompanhe as falhas repetíveis da Meta e ajuste os tempos limite só se a telemetria de produção mostrar necessidade.",
+	},
+	"smtp-delivery": {
+		title: "A entrega de e-mails de convite via SMTP está configurada",
+		recommendation:
+			"Configure o SMTP nas Configurações ou pelas variáveis de ambiente SMTP_* para os convites serem enviados automaticamente.",
+	},
+	"in-process-dispatchers": {
+		title: "Os despachantes rodam no mesmo processo",
+		recommendation:
+			"Mova a execução de fluxos, os envios e a entrega de webhooks para um modelo durável de fila/worker quando a escala horizontal for necessária.",
+	},
+	"audit-log": {
+		title:
+			"Ações sensíveis de administrador têm registros de auditoria imutáveis",
+		recommendation:
+			"Adicione SIEM/exportação e evidência de adulteração se implantações corporativas reguladas exigirem retenção externa.",
+	},
+	"user-suspension": {
+		title: "Usuários suspensos são bloqueados no servidor",
+		recommendation:
+			"Adicione permissões com escopo ou papéis de organização/equipe se clientes corporativos precisarem de separação de funções além de administrador/membro.",
+	},
+	"rbac-depth": {
+		title: "O controle de acesso por papéis é grosseiro",
+		recommendation:
+			"Adicione permissões com escopo ou papéis de organização/equipe se clientes corporativos precisarem de separação de funções.",
+	},
+	"automated-tests": {
+		title: "Os caminhos corporativos precisam de testes automatizados",
+		recommendation:
+			"Adicione testes de integração e de contrato para webhooks da Meta, autenticação de administrador, mudanças de papel, registros de auditoria e despachantes.",
+	},
+	"migration-release-checks": {
+		title:
+			"As verificações de migração e implantação precisam de imposição no CI",
+		recommendation:
+			"Rode a verificação de migrações, a checagem de tipos, o build e a validação do ambiente no CI antes de implantar.",
+	},
+};
+
+function translateAuditEvidence(evidence: string) {
+	return evidence
+		.replace(/^NODE_ENV is (.+)\.$/, "NODE_ENV é $1.")
+		.replace(
+			"SETTINGS_ENCRYPTION_KEY is present.",
+			"SETTINGS_ENCRYPTION_KEY está presente.",
+		)
+		.replace(
+			"SETTINGS_ENCRYPTION_KEY is missing.",
+			"SETTINGS_ENCRYPTION_KEY está faltando.",
+		)
+		.replace(
+			/^(\d+) ADMIN_EMAILS entr(?:y|ies) configured\.$/,
+			"$1 registro(s) em ADMIN_EMAILS configurado(s).",
+		)
+		.replace(
+			"ADMIN_EMAILS is empty; admin access depends only on persisted user roles.",
+			"ADMIN_EMAILS está vazio; o acesso de administrador depende só dos papéis persistidos dos usuários.",
+		)
+		.replace(
+			/^STORAGE_DRIVER is explicitly set to (.+)\.$/,
+			"STORAGE_DRIVER está definido explicitamente como $1.",
+		)
+		.replace(
+			"STORAGE_DRIVER is not set; development/test may use fallback local storage.",
+			"STORAGE_DRIVER não está definido; desenvolvimento/teste pode usar o armazenamento local de reserva.",
+		)
+		.replace(
+			/^Configured storage driver is (.+)\.$/,
+			"O driver de armazenamento configurado é $1.",
+		)
+		.replace(
+			"No legacy Baileys device.sessionData rows were found.",
+			"Nenhuma linha antiga de device.sessionData do Baileys foi encontrada.",
+		)
+		.replace(
+			/^(\d+) Baileys device\.sessionData rows? still need lazy encrypted migration\.$/,
+			"$1 linha(s) de device.sessionData do Baileys ainda precisam da migração criptografada preguiçosa.",
+		)
+		.replace(
+			"Meta access tokens and app secrets are stored through the provider-secret encryption path.",
+			"Os tokens de acesso e segredos do app da Meta são guardados pelo caminho de criptografia de segredos do provedor.",
+		)
+		.replace(
+			"Meta Graph requests use bounded AbortSignal timeouts and retry only transient network/status failures.",
+			"As requisições à Graph da Meta usam tempos limite limitados via AbortSignal e repetem só falhas transitórias de rede/status.",
+		)
+		.replace(
+			"SMTP delivery is configured through database settings.",
+			"A entrega via SMTP está configurada pelas configurações do banco de dados.",
+		)
+		.replace(
+			"SMTP delivery is configured through environment fallback.",
+			"A entrega via SMTP está configurada pela reserva do ambiente.",
+		)
+		.replace(
+			"SMTP delivery is not configured; invite links must be copied manually.",
+			"A entrega via SMTP não está configurada; os links de convite precisam ser copiados manualmente.",
+		)
+		.replace(
+			"Flow and webhook dispatchers run in-process, which can double-run under multiple replicas and lose work on restarts.",
+			"Os despachantes de fluxo e webhook rodam no mesmo processo, o que pode duplicar a execução com várias réplicas e perder trabalho em reinícios.",
+		)
+		.replace(
+			"An append-only audit_log table and admin audit router capture user, auth-provider, settings, and device actions.",
+			"Uma tabela audit_log somente de acréscimo e um roteador de auditoria de administrador capturam ações de usuários, provedores de autenticação, configurações e dispositivos.",
+		)
+		.replace(
+			"User status is enforced in tRPC protected procedures and authenticated Hono endpoints, with session revocation on suspension.",
+			"O status do usuário é imposto nos procedimentos protegidos do tRPC e nos endpoints autenticados do Hono, com revogação de sessão na suspensão.",
+		)
+		.replace(
+			"Authorization currently uses global admin/member roles.",
+			"A autorização usa atualmente papéis globais de administrador/membro.",
+		)
+		.replace(
+			"No package-level automated test suite was found during repository audit.",
+			"Nenhuma suíte de testes automatizados em nível de pacote foi encontrada na auditoria do repositório.",
+		)
+		.replace(
+			"Drizzle migrations exist, but production release should explicitly verify pending migrations and env readiness.",
+			"As migrações do Drizzle existem, mas o lançamento em produção deve verificar explicitamente as migrações pendentes e a prontidão do ambiente.",
+		);
 }
 
 function EnterpriseAuditPanel({
@@ -430,7 +607,7 @@ function EnterpriseAuditPanel({
 	if (!audit) {
 		return (
 			<div className="rounded-lg border bg-muted/30 p-4 text-muted-foreground text-sm">
-				Loading enterprise readiness checks...
+				Carregando verificações de prontidão corporativa...
 			</div>
 		);
 	}
@@ -452,10 +629,10 @@ function EnterpriseAuditPanel({
 				<Table>
 					<TableHeader>
 						<TableRow>
-							<TableHead>Check</TableHead>
+							<TableHead>Verificação</TableHead>
 							<TableHead>Status</TableHead>
-							<TableHead>Evidence</TableHead>
-							<TableHead>Recommendation</TableHead>
+							<TableHead>Evidência</TableHead>
+							<TableHead>Recomendação</TableHead>
 						</TableRow>
 					</TableHeader>
 					<TableBody>
@@ -473,7 +650,9 @@ function EnterpriseAuditPanel({
 													{auditCategoryLabel(category)}
 												</Badge>
 											)}
-											<p className="font-medium">{check.title}</p>
+											<p className="font-medium">
+												{auditCheckText[check.id]?.title ?? check.title}
+											</p>
 										</div>
 									</TableCell>
 									<TableCell className="align-top">
@@ -482,10 +661,11 @@ function EnterpriseAuditPanel({
 										</Badge>
 									</TableCell>
 									<TableCell className="max-w-md align-top text-muted-foreground text-sm">
-										{check.evidence}
+										{translateAuditEvidence(check.evidence)}
 									</TableCell>
 									<TableCell className="max-w-md align-top text-sm">
-										{check.recommendation}
+										{auditCheckText[check.id]?.recommendation ??
+											check.recommendation}
 									</TableCell>
 								</TableRow>
 							));
@@ -495,8 +675,9 @@ function EnterpriseAuditPanel({
 			</div>
 
 			<p className="text-muted-foreground text-xs">
-				Generated {new Date(audit.generatedAt).toLocaleString()}. This is a
-				runtime readiness snapshot, not an immutable compliance report.
+				Gerado em {new Date(audit.generatedAt).toLocaleString("pt-BR")}. Este é
+				um retrato da prontidão em tempo de execução, não um relatório de
+				conformidade imutável.
 			</p>
 		</div>
 	);
@@ -638,7 +819,7 @@ function SettingsPage() {
 	const saveBranding = useMutation(
 		trpc.settings.updateBranding.mutationOptions({
 			onSuccess: () => {
-				toast.success("Branding settings saved");
+				toast.success("Configurações de marca salvas");
 				brandingQuery.refetch();
 				invalidatePublicSettings();
 			},
@@ -649,7 +830,7 @@ function SettingsPage() {
 	const updateSignupSettings = useMutation(
 		trpc.settings.updateSignupSettings.mutationOptions({
 			onSuccess: () => {
-				toast.success("Account registration settings saved");
+				toast.success("Configurações de cadastro de contas salvas");
 				signupSettingsQuery.refetch();
 				auditQuery.refetch();
 				invalidatePublicSettings();
@@ -661,7 +842,7 @@ function SettingsPage() {
 	const saveSmtp = useMutation(
 		trpc.settings.updateSmtpSettings.mutationOptions({
 			onSuccess: () => {
-				toast.success("SMTP settings saved");
+				toast.success("Configurações de SMTP salvas");
 				setSmtpForm((current) => ({
 					...current,
 					password: "",
@@ -679,7 +860,7 @@ function SettingsPage() {
 			onSuccess: (result) => {
 				if (result.sent) {
 					toast.success(
-						`SMTP test email sent via ${smtpSourceLabel(result.source)}`,
+						`E-mail de teste SMTP enviado via ${smtpSourceLabel(result.source).toLowerCase()}`,
 					);
 				} else {
 					toast.error(result.error);
@@ -693,7 +874,7 @@ function SettingsPage() {
 	const createOidcProvider = useMutation(
 		trpc.settings.createOidcProvider.mutationOptions({
 			onSuccess: (provider) => {
-				toast.success("OIDC connection created");
+				toast.success("Conexão OIDC criada");
 				setNewOidcDisplayName("");
 				setCreateOidcDialogOpen(false);
 				openProviderSheet(providerToForm(provider, provider.providerId));
@@ -709,8 +890,8 @@ function SettingsPage() {
 			onSuccess: (provider) => {
 				toast.success(
 					provider.requiresRestart
-						? "OIDC connection saved. Restart the server before sign-in uses the change."
-						: "Auth provider saved",
+						? "Conexão OIDC salva. Reinicie o servidor antes de o login usar a alteração."
+						: "Provedor de autenticação salvo",
 				);
 				closeProviderSheet();
 				providersQuery.refetch();
@@ -725,8 +906,8 @@ function SettingsPage() {
 			onSuccess: (provider) => {
 				toast.success(
 					provider.requiresRestart
-						? "OIDC connection status updated. Restart the server before sign-in uses the change."
-						: "Provider status updated",
+						? "Status da conexão OIDC atualizado. Reinicie o servidor antes de o login usar a alteração."
+						: "Status do provedor atualizado",
 				);
 				providersQuery.refetch();
 				invalidatePublicSettings();
@@ -743,10 +924,10 @@ function SettingsPage() {
 					providerById.get(variables.providerId)?.type === "oidc";
 				toast.success(
 					wasOidc
-						? "OIDC connection removed. Restart the server before sign-in uses the change."
+						? "Conexão OIDC removida. Reinicie o servidor antes de o login usar a alteração."
 						: result.deleted
-							? "Provider deleted"
-							: "Provider has linked accounts, so it was disabled instead",
+							? "Provedor excluído"
+							: "O provedor tem contas vinculadas, então foi desativado em vez de excluído",
 				);
 				if (providerForm?.providerId === variables.providerId) {
 					closeProviderSheet();
@@ -774,10 +955,10 @@ function SettingsPage() {
 			auditQuery.error?.message;
 		return (
 			<div className="space-y-2">
-				<h2 className="font-semibold text-xl">Settings unavailable</h2>
+				<h2 className="font-semibold text-xl">Configurações indisponíveis</h2>
 				<p className="text-muted-foreground text-sm">
 					{message === "Admin access required"
-						? "You do not have access to settings."
+						? "Você não tem acesso às configurações."
 						: message}
 				</p>
 			</div>
@@ -786,7 +967,7 @@ function SettingsPage() {
 
 	const submitBranding = () => {
 		if (supportEmailInvalid) {
-			toast.error("Enter a valid support email address");
+			toast.error("Informe um endereço de e-mail de suporte válido");
 			return;
 		}
 
@@ -804,11 +985,11 @@ function SettingsPage() {
 		const host = smtpForm.host.trim();
 		const fromAddress = smtpForm.fromAddress.trim();
 		if ((host || fromAddress) && (!host || !fromAddress)) {
-			toast.error("SMTP host and from email are required together");
+			toast.error("O host SMTP e o e-mail remetente são obrigatórios juntos");
 			return;
 		}
 		if (smtpFromInvalid) {
-			toast.error("Enter a valid from email address");
+			toast.error("Informe um endereço de e-mail remetente válido");
 			return;
 		}
 
@@ -826,7 +1007,7 @@ function SettingsPage() {
 	const submitSmtpTest = () => {
 		const to = smtpForm.testTo.trim();
 		if (!to || smtpTestInvalid) {
-			toast.error("Enter a valid test recipient email");
+			toast.error("Informe um e-mail de destinatário de teste válido");
 			return;
 		}
 		testSmtp.mutate({ to });
@@ -835,7 +1016,7 @@ function SettingsPage() {
 	const submitProvider = () => {
 		if (!providerForm) return;
 		if (providerForm.type === "oidc" && !providerForm.providerId) {
-			toast.error("Create an OIDC connection first");
+			toast.error("Crie uma conexão OIDC primeiro");
 			return;
 		}
 
@@ -863,7 +1044,7 @@ function SettingsPage() {
 	const submitCreateOidcProvider = () => {
 		const displayName = newOidcDisplayName.trim();
 		if (!displayName) {
-			toast.error("Enter an OIDC connection name");
+			toast.error("Informe um nome para a conexão OIDC");
 			return;
 		}
 
@@ -895,7 +1076,7 @@ function SettingsPage() {
 			<DropdownMenuContent align="end">
 				<DropdownMenuItem onClick={() => openProviderSheet(form)}>
 					<Edit3 className="mr-2 size-3.5" />
-					{configured ? "Edit" : "Configure"}
+					{configured ? "Editar" : "Configurar"}
 				</DropdownMenuItem>
 				{configured && (
 					<DropdownMenuItem
@@ -907,7 +1088,7 @@ function SettingsPage() {
 							})
 						}
 					>
-						{enabled ? "Disable" : "Enable"}
+						{enabled ? "Desativar" : "Ativar"}
 					</DropdownMenuItem>
 				)}
 				{configured && (
@@ -917,7 +1098,7 @@ function SettingsPage() {
 						onClick={() => setDeleteProviderId(providerId)}
 					>
 						<Trash2 className="mr-2 size-3.5" />
-						Delete
+						Excluir
 					</DropdownMenuItem>
 				)}
 			</DropdownMenuContent>
@@ -927,9 +1108,9 @@ function SettingsPage() {
 	return (
 		<div className="space-y-6">
 			<div>
-				<h2 className="font-semibold text-2xl tracking-tight">Settings</h2>
+				<h2 className="font-semibold text-2xl tracking-tight">Configurações</h2>
 				<p className="text-muted-foreground text-sm">
-					Configure app branding, OAuth sign-in, and OIDC SSO connections.
+					Configure a marca do app, o login OAuth e as conexões SSO OIDC.
 				</p>
 			</div>
 
@@ -937,16 +1118,17 @@ function SettingsPage() {
 				<CardHeader>
 					<CardTitle className="flex items-center gap-2">
 						<Bot className="size-5" />
-						Branding
+						Marca
 					</CardTitle>
 					<CardDescription>
-						These values are shown on login, header, and dashboard shell.
+						Estes valores aparecem no login, no cabeçalho e na estrutura do
+						painel.
 					</CardDescription>
 				</CardHeader>
 				<CardContent className="space-y-4">
 					<div className="grid gap-4 md:grid-cols-2">
 						<div className="space-y-2">
-							<Label htmlFor="appName">App name</Label>
+							<Label htmlFor="appName">Nome do app</Label>
 							<Input
 								id="appName"
 								value={brandingForm.appName}
@@ -959,7 +1141,7 @@ function SettingsPage() {
 							/>
 						</div>
 						<div className="space-y-2">
-							<Label htmlFor="appTagline">Tagline</Label>
+							<Label htmlFor="appTagline">Slogan</Label>
 							<Input
 								id="appTagline"
 								value={brandingForm.appTagline}
@@ -972,7 +1154,7 @@ function SettingsPage() {
 							/>
 						</div>
 						<div className="space-y-2">
-							<Label>Logo image</Label>
+							<Label>Imagem do logo</Label>
 							<MediaUpload
 								label="Logo"
 								accept="image/png,image/jpeg,image/webp,image/gif"
@@ -993,7 +1175,7 @@ function SettingsPage() {
 							/>
 						</div>
 						<div className="space-y-2">
-							<Label>Favicon image</Label>
+							<Label>Imagem do favicon</Label>
 							<MediaUpload
 								label="Favicon"
 								accept="image/png,image/jpeg,image/webp,image/gif,image/x-icon,image/vnd.microsoft.icon,.ico"
@@ -1014,7 +1196,7 @@ function SettingsPage() {
 							/>
 						</div>
 						<div className="space-y-2">
-							<Label>Primary color</Label>
+							<Label>Cor principal</Label>
 							<ColorPicker
 								value={brandingForm.primaryColor || "#25D366"}
 								showAlpha={false}
@@ -1027,7 +1209,7 @@ function SettingsPage() {
 							/>
 							<div className="flex items-center gap-2">
 								<span className="font-mono text-muted-foreground text-xs">
-									{brandingForm.primaryColor || "Not set"}
+									{brandingForm.primaryColor || "Não definida"}
 								</span>
 								<Button
 									type="button"
@@ -1040,12 +1222,12 @@ function SettingsPage() {
 										}))
 									}
 								>
-									Clear
+									Limpar
 								</Button>
 							</div>
 						</div>
 						<div className="space-y-2">
-							<Label htmlFor="supportEmail">Support email</Label>
+							<Label htmlFor="supportEmail">E-mail de suporte</Label>
 							<Input
 								id="supportEmail"
 								type="email"
@@ -1060,19 +1242,19 @@ function SettingsPage() {
 							/>
 							{supportEmailInvalid && (
 								<p className="text-destructive text-xs">
-									Enter a valid email address.
+									Informe um endereço de e-mail válido.
 								</p>
 							)}
 						</div>
 					</div>
 
 					<div className="rounded-lg border bg-muted/40 p-4">
-						<p className="font-medium text-sm">Preview</p>
+						<p className="font-medium text-sm">Pré-visualização</p>
 						<div className="mt-2 flex items-center gap-3">
 							{brandingForm.logoUrl ? (
 								<img
 									src={brandingForm.logoUrl}
-									alt="Logo preview"
+									alt="Pré-visualização do logo"
 									className="size-10 rounded object-cover"
 								/>
 							) : (
@@ -1083,7 +1265,7 @@ function SettingsPage() {
 							<div>
 								<p className="font-semibold text-lg">{brandingForm.appName}</p>
 								<p className="text-muted-foreground text-sm">
-									{brandingForm.appTagline || "No tagline"}
+									{brandingForm.appTagline || "Sem slogan"}
 								</p>
 							</div>
 						</div>
@@ -1094,7 +1276,7 @@ function SettingsPage() {
 						disabled={saveBranding.isPending || supportEmailInvalid}
 					>
 						<Save />
-						{saveBranding.isPending ? "Saving..." : "Save branding"}
+						{saveBranding.isPending ? "Salvando..." : "Salvar marca"}
 					</Button>
 				</CardContent>
 			</Card>
@@ -1105,11 +1287,11 @@ function SettingsPage() {
 						<div className="space-y-1">
 							<CardTitle className="flex items-center gap-2">
 								<Mail className="size-5" />
-								Email / SMTP
+								E-mail / SMTP
 							</CardTitle>
 							<CardDescription>
-								Configure outbound email for user invitations and operational
-								notifications.
+								Configure o e-mail de saída para convites de usuários e
+								notificações operacionais.
 							</CardDescription>
 						</div>
 						<Badge variant={smtpSourceVariant(smtpQuery.data?.source)}>
@@ -1119,17 +1301,17 @@ function SettingsPage() {
 				</CardHeader>
 				<CardContent className="space-y-5">
 					<div className="rounded-lg border bg-muted/40 p-4 text-muted-foreground text-sm">
-						Database SMTP settings override environment variables when host,
-						port, and from email are set. Clear host/from email to restore
-						environment fallback. The password is write-only and never shown
-						after saving.
+						As configurações de SMTP do banco de dados substituem as variáveis
+						de ambiente quando host, porta e e-mail remetente estão definidos.
+						Limpe host/e-mail remetente para restaurar a reserva do ambiente. A
+						senha é somente de escrita e nunca é mostrada depois de salvar.
 					</div>
 					<div className="grid gap-4 md:grid-cols-2">
 						<div className="space-y-2">
 							<Label htmlFor="smtpHost">SMTP host</Label>
 							<Input
 								id="smtpHost"
-								placeholder="smtp.example.com"
+								placeholder="smtp.exemplo.com"
 								value={smtpForm.host}
 								onChange={(event) =>
 									setSmtpForm((current) => ({
@@ -1140,7 +1322,7 @@ function SettingsPage() {
 							/>
 						</div>
 						<div className="space-y-2">
-							<Label htmlFor="smtpPort">Port</Label>
+							<Label htmlFor="smtpPort">Porta</Label>
 							<Input
 								id="smtpPort"
 								type="number"
@@ -1156,7 +1338,7 @@ function SettingsPage() {
 							/>
 						</div>
 						<div className="space-y-2">
-							<Label htmlFor="smtpUser">Username</Label>
+							<Label htmlFor="smtpUser">Usuário</Label>
 							<Input
 								id="smtpUser"
 								value={smtpForm.user}
@@ -1170,19 +1352,19 @@ function SettingsPage() {
 						</div>
 						<div className="space-y-2">
 							<div className="flex items-center justify-between gap-3">
-								<Label htmlFor="smtpPassword">Password</Label>
+								<Label htmlFor="smtpPassword">Senha</Label>
 								<Badge
 									variant={
 										smtpQuery.data?.hasPassword ? "secondary" : "outline"
 									}
 								>
-									{smtpQuery.data?.hasPassword ? "Stored" : "Missing"}
+									{smtpQuery.data?.hasPassword ? "Guardada" : "Faltando"}
 								</Badge>
 							</div>
 							<Input
 								id="smtpPassword"
 								type="password"
-								placeholder="Leave blank to keep existing password"
+								placeholder="Deixe em branco para manter a senha atual"
 								value={smtpForm.password}
 								onChange={(event) =>
 									setSmtpForm((current) => ({
@@ -1194,12 +1376,12 @@ function SettingsPage() {
 							/>
 						</div>
 						<div className="space-y-2">
-							<Label htmlFor="smtpFrom">From email</Label>
+							<Label htmlFor="smtpFrom">E-mail remetente</Label>
 							<Input
 								id="smtpFrom"
 								type="email"
 								aria-invalid={smtpFromInvalid || undefined}
-								placeholder="noreply@example.com"
+								placeholder="naoresponda@exemplo.com"
 								value={smtpForm.fromAddress}
 								onChange={(event) =>
 									setSmtpForm((current) => ({
@@ -1210,16 +1392,16 @@ function SettingsPage() {
 							/>
 							{smtpFromInvalid && (
 								<p className="text-destructive text-xs">
-									Enter a valid email address.
+									Informe um endereço de e-mail válido.
 								</p>
 							)}
 						</div>
 						<div className="space-y-3 rounded-lg border p-3">
 							<div className="flex items-center justify-between gap-3">
 								<div className="space-y-1">
-									<Label htmlFor="smtpSecure">Secure TLS</Label>
+									<Label htmlFor="smtpSecure">TLS seguro</Label>
 									<p className="text-muted-foreground text-xs">
-										Use implicit TLS, commonly port 465.
+										Use TLS implícito, normalmente a porta 465.
 									</p>
 								</div>
 								<Switch
@@ -1234,10 +1416,10 @@ function SettingsPage() {
 								<div className="flex items-center justify-between gap-3 border-t pt-3">
 									<div className="space-y-1">
 										<Label htmlFor="smtpClearPassword">
-											Clear stored password
+											Apagar a senha guardada
 										</Label>
 										<p className="text-muted-foreground text-xs">
-											Use this for unauthenticated SMTP relay.
+											Use isto para retransmissão SMTP sem autenticação.
 										</p>
 									</div>
 									<Switch
@@ -1261,16 +1443,16 @@ function SettingsPage() {
 						disabled={saveSmtp.isPending || smtpFromInvalid}
 					>
 						<Save />
-						{saveSmtp.isPending ? "Saving..." : "Save SMTP"}
+						{saveSmtp.isPending ? "Salvando..." : "Salvar SMTP"}
 					</Button>
 					<div className="grid gap-3 rounded-lg border p-4 md:grid-cols-[1fr_auto] md:items-end">
 						<div className="space-y-2">
-							<Label htmlFor="smtpTestTo">Test recipient</Label>
+							<Label htmlFor="smtpTestTo">Destinatário de teste</Label>
 							<Input
 								id="smtpTestTo"
 								type="email"
 								aria-invalid={smtpTestInvalid || undefined}
-								placeholder="admin@example.com"
+								placeholder="admin@exemplo.com"
 								value={smtpForm.testTo}
 								onChange={(event) =>
 									setSmtpForm((current) => ({
@@ -1281,7 +1463,7 @@ function SettingsPage() {
 							/>
 							{smtpTestInvalid && (
 								<p className="text-destructive text-xs">
-									Enter a valid email address.
+									Informe um endereço de e-mail válido.
 								</p>
 							)}
 						</div>
@@ -1293,7 +1475,7 @@ function SettingsPage() {
 							}
 							onClick={submitSmtpTest}
 						>
-							{testSmtp.isPending ? "Sending..." : "Send test email"}
+							{testSmtp.isPending ? "Enviando..." : "Enviar e-mail de teste"}
 						</Button>
 					</div>
 				</CardContent>
@@ -1303,21 +1485,21 @@ function SettingsPage() {
 				<CardHeader>
 					<CardTitle className="flex items-center gap-2">
 						<ShieldAlert className="size-5" />
-						Account registration
+						Cadastro de contas
 					</CardTitle>
 					<CardDescription>
-						Control which methods people can use to create accounts.
+						Controle quais métodos as pessoas podem usar para criar contas.
 					</CardDescription>
 				</CardHeader>
 				<CardContent className="space-y-4">
 					<div className="flex items-center justify-between gap-4 rounded-lg border p-4">
 						<div className="space-y-1">
 							<Label htmlFor="emailPasswordSignupEnabled">
-								Allow email/password signup
+								Permitir cadastro com e-mail/senha
 							</Label>
 							<p className="text-muted-foreground text-xs">
-								Disabling it requires a valid invitation for new password
-								accounts. Existing users can still sign in.
+								Desativar exige um convite válido para novas contas com senha.
+								Usuários existentes ainda podem entrar.
 							</p>
 						</div>
 						<Switch
@@ -1339,10 +1521,12 @@ function SettingsPage() {
 					</div>
 					<div className="flex items-center justify-between gap-4 rounded-lg border p-4">
 						<div className="space-y-1">
-							<Label htmlFor="globalSignupEnabled">Allow public signup</Label>
+							<Label htmlFor="globalSignupEnabled">
+								Permitir cadastro público
+							</Label>
 							<p className="text-muted-foreground text-xs">
-								When disabled, email, OAuth, and OIDC registration require a
-								valid invitation. Existing users can still sign in.
+								Quando desativado, o cadastro por e-mail, OAuth e OIDC exige um
+								convite válido. Usuários existentes ainda podem entrar.
 							</p>
 						</div>
 						<Switch
@@ -1370,11 +1554,11 @@ function SettingsPage() {
 						<div className="space-y-1">
 							<CardTitle className="flex items-center gap-2">
 								<KeyRound className="size-5" />
-								Auth providers
+								Provedores de autenticação
 							</CardTitle>
 							<CardDescription>
-								Manage built-in OAuth providers and dynamic OIDC SSO
-								connections.
+								Gerencie os provedores OAuth embutidos e as conexões SSO OIDC
+								dinâmicas.
 							</CardDescription>
 						</div>
 						{providerTab === "oidc" && (
@@ -1384,7 +1568,7 @@ function SettingsPage() {
 								onClick={() => setCreateOidcDialogOpen(true)}
 							>
 								<Plus />
-								New OIDC connection
+								Nova conexão OIDC
 							</Button>
 						)}
 					</div>
@@ -1395,19 +1579,19 @@ function SettingsPage() {
 						onValueChange={(value) => setProviderTab(value as ProviderTab)}
 					>
 						<TabsList>
-							<TabsTrigger value="oauth">OAuth providers</TabsTrigger>
-							<TabsTrigger value="oidc">OIDC connections</TabsTrigger>
+							<TabsTrigger value="oauth">Provedores OAuth</TabsTrigger>
+							<TabsTrigger value="oidc">Conexões OIDC</TabsTrigger>
 						</TabsList>
 						<TabsContent value="oauth" className="pt-4">
 							<Table>
 								<TableHeader>
 									<TableRow>
-										<TableHead>Provider</TableHead>
+										<TableHead>Provedor</TableHead>
 										<TableHead>Status</TableHead>
 										<TableHead>Client ID</TableHead>
-										<TableHead>Secret</TableHead>
+										<TableHead>Segredo</TableHead>
 										<TableHead>Callback</TableHead>
-										<TableHead className="text-right">Actions</TableHead>
+										<TableHead className="text-right">Ações</TableHead>
 									</TableRow>
 								</TableHeader>
 								<TableBody>
@@ -1443,12 +1627,12 @@ function SettingsPage() {
 												<TableCell className="max-w-56 truncate">
 													{provider?.clientId || (
 														<span className="text-muted-foreground">
-															Not set
+															Não definido
 														</span>
 													)}
 												</TableCell>
 												<TableCell>
-													{provider?.hasClientSecret ? "Stored" : "Missing"}
+													{provider?.hasClientSecret ? "Guardado" : "Faltando"}
 												</TableCell>
 												<TableCell className="font-mono text-xs">
 													{provider?.callbackUrl ?? providerCallbackUrl(form)}
@@ -1471,12 +1655,12 @@ function SettingsPage() {
 							<Table>
 								<TableHeader>
 									<TableRow>
-										<TableHead>Connection</TableHead>
+										<TableHead>Conexão</TableHead>
 										<TableHead>Status</TableHead>
 										<TableHead>Client ID</TableHead>
-										<TableHead>Secret</TableHead>
+										<TableHead>Segredo</TableHead>
 										<TableHead>Callback</TableHead>
-										<TableHead className="text-right">Actions</TableHead>
+										<TableHead className="text-right">Ações</TableHead>
 									</TableRow>
 								</TableHeader>
 								<TableBody>
@@ -1501,18 +1685,18 @@ function SettingsPage() {
 													<Badge
 														variant={provider.enabled ? "default" : "secondary"}
 													>
-														{provider.enabled ? "Enabled" : "Disabled"}
+														{provider.enabled ? "Ativado" : "Desativado"}
 													</Badge>
 												</TableCell>
 												<TableCell className="max-w-56 truncate">
 													{provider.clientId || (
 														<span className="text-muted-foreground">
-															Not set
+															Não definido
 														</span>
 													)}
 												</TableCell>
 												<TableCell>
-													{provider.hasClientSecret ? "Stored" : "Missing"}
+													{provider.hasClientSecret ? "Guardado" : "Faltando"}
 												</TableCell>
 												<TableCell className="font-mono text-xs">
 													{provider.callbackUrl}
@@ -1534,11 +1718,11 @@ function SettingsPage() {
 												<div className="flex flex-col items-center justify-center gap-3 py-8 text-center">
 													<div className="space-y-1">
 														<p className="font-medium">
-															No OIDC connections yet
+															Nenhuma conexão OIDC ainda
 														</p>
 														<p className="text-muted-foreground text-sm">
-															Create one to generate a stable callback URL for
-															your identity provider.
+															Crie uma para gerar uma URL de callback estável
+															para o seu provedor de identidade.
 														</p>
 													</div>
 													<Button
@@ -1547,7 +1731,7 @@ function SettingsPage() {
 														onClick={() => setCreateOidcDialogOpen(true)}
 													>
 														<Plus />
-														New OIDC connection
+														Nova conexão OIDC
 													</Button>
 												</div>
 											</TableCell>
@@ -1564,10 +1748,11 @@ function SettingsPage() {
 				<CardHeader>
 					<CardTitle className="flex items-center gap-2">
 						<ShieldAlert className="size-5" />
-						Enterprise Audit
+						Auditoria corporativa
 					</CardTitle>
 					<CardDescription>
-						Runtime readiness checks for enterprise production hardening.
+						Verificações de prontidão em tempo de execução para o endurecimento
+						da produção corporativa.
 					</CardDescription>
 				</CardHeader>
 				<CardContent>
@@ -1585,10 +1770,11 @@ function SettingsPage() {
 			>
 				<DialogContent>
 					<DialogHeader>
-						<DialogTitle>New OIDC connection</DialogTitle>
+						<DialogTitle>Nova conexão OIDC</DialogTitle>
 						<DialogDescription>
-							Name this connection first. A stable provider ID and callback URL
-							will be generated and cannot be changed later.
+							Dê um nome a esta conexão primeiro. Um ID de provedor e uma URL de
+							callback estáveis serão gerados e não poderão ser alterados
+							depois.
 						</DialogDescription>
 					</DialogHeader>
 					<form
@@ -1599,10 +1785,10 @@ function SettingsPage() {
 						}}
 					>
 						<div className="space-y-2">
-							<Label htmlFor="newOidcDisplayName">Connection name</Label>
+							<Label htmlFor="newOidcDisplayName">Nome da conexão</Label>
 							<Input
 								id="newOidcDisplayName"
-								placeholder="Company SSO"
+								placeholder="SSO da empresa"
 								value={newOidcDisplayName}
 								onChange={(event) => setNewOidcDisplayName(event.target.value)}
 							/>
@@ -1614,12 +1800,10 @@ function SettingsPage() {
 								disabled={createOidcProvider.isPending}
 								onClick={() => setCreateOidcDialogOpen(false)}
 							>
-								Cancel
+								Cancelar
 							</Button>
 							<Button type="submit" disabled={createOidcProvider.isPending}>
-								{createOidcProvider.isPending
-									? "Creating..."
-									: "Create connection"}
+								{createOidcProvider.isPending ? "Criando..." : "Criar conexão"}
 							</Button>
 						</DialogFooter>
 					</form>
@@ -1638,12 +1822,12 @@ function SettingsPage() {
 					<SheetHeader>
 						<SheetTitle>
 							{providerForm
-								? `Configure ${providerForm.displayName || providerTypeLabel(providerForm.type)}`
-								: "Configure provider"}
+								? `Configurar ${providerForm.displayName || providerTypeLabel(providerForm.type)}`
+								: "Configurar provedor"}
 						</SheetTitle>
 						<SheetDescription>
-							Secrets are write-only. Leave the client secret blank to keep the
-							existing value.
+							Os segredos são somente de escrita. Deixe o segredo do cliente em
+							branco para manter o valor atual.
 						</SheetDescription>
 					</SheetHeader>
 					{providerForm && (
@@ -1657,13 +1841,15 @@ function SettingsPage() {
 							<div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4">
 								<div className="space-y-2 rounded-lg border bg-muted/30 p-3 text-sm">
 									<div className="flex items-center justify-between gap-3">
-										<span className="text-muted-foreground">Type</span>
+										<span className="text-muted-foreground">Tipo</span>
 										<Badge variant="secondary">
 											{providerTypeLabel(providerForm.type)}
 										</Badge>
 									</div>
 									<div className="flex items-center justify-between gap-3">
-										<span className="text-muted-foreground">Provider ID</span>
+										<span className="text-muted-foreground">
+											ID do provedor
+										</span>
 										<code className="font-mono text-xs">
 											{providerForm.providerId}
 										</code>
@@ -1676,14 +1862,15 @@ function SettingsPage() {
 									</div>
 									{providerForm.type === "oidc" && (
 										<p className="rounded-md border bg-background p-2 text-muted-foreground text-xs">
-											Restart the server after enabling or changing an OIDC
-											connection so Better Auth can reload generic OAuth config.
+											Reinicie o servidor depois de ativar ou alterar uma
+											conexão OIDC para o Better Auth recarregar a configuração
+											genérica de OAuth.
 										</p>
 									)}
 								</div>
 
 								<div className="space-y-2">
-									<Label htmlFor="displayName">Display name</Label>
+									<Label htmlFor="displayName">Nome de exibição</Label>
 									<Input
 										id="displayName"
 										value={providerForm.displayName}
@@ -1693,9 +1880,9 @@ function SettingsPage() {
 									/>
 								</div>
 								<div className="space-y-2">
-									<Label>Provider icon</Label>
+									<Label>Ícone do provedor</Label>
 									<MediaUpload
-										label="Provider icon"
+										label="Ícone do provedor"
 										accept="image/png,image/jpeg,image/webp,image/gif,image/x-icon,image/vnd.microsoft.icon,.ico"
 										maxSizeMb={1}
 										value={providerForm.iconUrl}
@@ -1707,12 +1894,12 @@ function SettingsPage() {
 										onUrlChange={(url) => updateProviderForm({ iconUrl: url })}
 									/>
 									<p className="text-muted-foreground text-xs">
-										Default icon uses TheSVG when available. Upload a custom
-										icon to override.
+										O ícone padrão usa o TheSVG quando disponível. Envie um
+										ícone personalizado para substituí-lo.
 									</p>
 								</div>
 								<div className="space-y-2">
-									<Label htmlFor="clientId">Client ID</Label>
+									<Label htmlFor="clientId">ID do cliente</Label>
 									<Input
 										id="clientId"
 										value={providerForm.clientId}
@@ -1722,11 +1909,11 @@ function SettingsPage() {
 									/>
 								</div>
 								<div className="space-y-2">
-									<Label htmlFor="clientSecret">Client secret</Label>
+									<Label htmlFor="clientSecret">Segredo do cliente</Label>
 									<Input
 										id="clientSecret"
 										type="password"
-										placeholder="Leave blank to keep existing secret"
+										placeholder="Deixe em branco para manter o segredo atual"
 										value={providerForm.clientSecret}
 										onChange={(event) =>
 											updateProviderForm({ clientSecret: event.target.value })
@@ -1736,7 +1923,7 @@ function SettingsPage() {
 								{providerForm.type === "oidc" && (
 									<div className="space-y-4 rounded-lg border bg-muted/30 p-3">
 										<div className="space-y-2">
-											<Label htmlFor="discoveryUrl">Discovery URL</Label>
+											<Label htmlFor="discoveryUrl">URL de descoberta</Label>
 											<Input
 												id="discoveryUrl"
 												placeholder="https://issuer/.well-known/openid-configuration"
@@ -1749,7 +1936,7 @@ function SettingsPage() {
 											/>
 										</div>
 										<div className="space-y-2">
-											<Label htmlFor="issuerUrl">Issuer URL</Label>
+											<Label htmlFor="issuerUrl">URL do emissor</Label>
 											<Input
 												id="issuerUrl"
 												placeholder="https://issuer"
@@ -1762,7 +1949,7 @@ function SettingsPage() {
 										<div className="grid gap-3 md:grid-cols-2">
 											<div className="space-y-2">
 												<Label htmlFor="authorizationEndpoint">
-													Authorization URL
+													URL de autorização
 												</Label>
 												<Input
 													id="authorizationEndpoint"
@@ -1775,7 +1962,7 @@ function SettingsPage() {
 												/>
 											</div>
 											<div className="space-y-2">
-												<Label htmlFor="tokenEndpoint">Token URL</Label>
+												<Label htmlFor="tokenEndpoint">URL do token</Label>
 												<Input
 													id="tokenEndpoint"
 													value={providerForm.tokenEndpoint}
@@ -1787,7 +1974,9 @@ function SettingsPage() {
 												/>
 											</div>
 											<div className="space-y-2">
-												<Label htmlFor="userinfoEndpoint">UserInfo URL</Label>
+												<Label htmlFor="userinfoEndpoint">
+													URL de informações do usuário
+												</Label>
 												<Input
 													id="userinfoEndpoint"
 													value={providerForm.userinfoEndpoint}
@@ -1799,7 +1988,7 @@ function SettingsPage() {
 												/>
 											</div>
 											<div className="space-y-2">
-												<Label htmlFor="jwksEndpoint">JWKS URL</Label>
+												<Label htmlFor="jwksEndpoint">URL JWKS</Label>
 												<Input
 													id="jwksEndpoint"
 													value={providerForm.jwksEndpoint}
@@ -1814,7 +2003,7 @@ function SettingsPage() {
 									</div>
 								)}
 								<div className="space-y-2">
-									<Label htmlFor="scopes">Scopes</Label>
+									<Label htmlFor="scopes">Escopos</Label>
 									<Input
 										id="scopes"
 										value={providerForm.scopes}
@@ -1823,15 +2012,15 @@ function SettingsPage() {
 										}
 									/>
 									<p className="text-muted-foreground text-xs">
-										Comma-separated provider scopes.
+										Escopos do provedor separados por vírgula.
 									</p>
 								</div>
 								<div className="space-y-3 rounded-lg border p-3">
 									<div className="flex items-center justify-between gap-4">
 										<div className="space-y-0.5">
-											<Label htmlFor="providerEnabled">Enable provider</Label>
+											<Label htmlFor="providerEnabled">Ativar provedor</Label>
 											<p className="text-muted-foreground text-xs">
-												Enabled providers appear on the sign-in page.
+												Provedores ativados aparecem na página de login.
 											</p>
 										</div>
 										<Switch
@@ -1844,9 +2033,12 @@ function SettingsPage() {
 									</div>
 									<div className="flex items-center justify-between gap-4">
 										<div className="space-y-0.5">
-											<Label htmlFor="providerAllowSignUp">Allow sign-up</Label>
+											<Label htmlFor="providerAllowSignUp">
+												Permitir cadastro
+											</Label>
 											<p className="text-muted-foreground text-xs">
-												Allow new users to be created from this provider.
+												Permita que novos usuários sejam criados a partir deste
+												provedor.
 											</p>
 										</div>
 										<Switch
@@ -1860,10 +2052,11 @@ function SettingsPage() {
 									<div className="flex items-center justify-between gap-4">
 										<div className="space-y-0.5">
 											<Label htmlFor="providerOverrideUserInfo">
-												Sync user profile on sign-in
+												Sincronizar o perfil do usuário no login
 											</Label>
 											<p className="text-muted-foreground text-xs">
-												Update user info from provider each time they sign in.
+												Atualize as informações do usuário a partir do provedor
+												a cada login.
 											</p>
 										</div>
 										<Switch
@@ -1885,11 +2078,11 @@ function SettingsPage() {
 									disabled={saveProvider.isPending}
 									onClick={closeProviderSheet}
 								>
-									Cancel
+									Cancelar
 								</Button>
 								<Button type="submit" disabled={saveProvider.isPending}>
 									<Save />
-									{saveProvider.isPending ? "Saving..." : "Save provider"}
+									{saveProvider.isPending ? "Salvando..." : "Salvar provedor"}
 								</Button>
 							</SheetFooter>
 						</form>
@@ -1905,23 +2098,25 @@ function SettingsPage() {
 			>
 				<AlertDialogContent>
 					<AlertDialogHeader>
-						<AlertDialogTitle>Delete auth provider?</AlertDialogTitle>
+						<AlertDialogTitle>
+							Excluir o provedor de autenticação?
+						</AlertDialogTitle>
 						<AlertDialogDescription>
 							{providerPendingDelete?.type === "oidc"
-								? "This removes the OIDC connection configuration. If it has linked accounts, it may be disabled instead. Restart the server after OIDC changes before sign-in uses the update."
-								: "This removes this provider configuration. If it has linked accounts, it may be disabled instead."}
+								? "Isso remove a configuração da conexão OIDC. Se ela tiver contas vinculadas, pode ser desativada em vez de excluída. Reinicie o servidor depois das alterações OIDC antes de o login usar a atualização."
+								: "Isso remove a configuração deste provedor. Se ele tiver contas vinculadas, pode ser desativado em vez de excluído."}
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter>
 						<AlertDialogCancel disabled={deleteProvider.isPending}>
-							Cancel
+							Cancelar
 						</AlertDialogCancel>
 						<AlertDialogAction
 							variant="destructive"
 							disabled={deleteProvider.isPending}
 							onClick={confirmDeleteProvider}
 						>
-							{deleteProvider.isPending ? "Deleting..." : "Delete provider"}
+							{deleteProvider.isPending ? "Excluindo..." : "Excluir provedor"}
 						</AlertDialogAction>
 					</AlertDialogFooter>
 				</AlertDialogContent>

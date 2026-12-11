@@ -20,9 +20,9 @@ export const Route = createFileRoute("/login")({
 });
 
 const steps = [
-	{ icon: Smartphone, label: "Pair device" },
-	{ icon: GitBranch, label: "Build flow" },
-	{ icon: MessageSquare, label: "Reply safely" },
+	{ icon: Smartphone, label: "Conectar dispositivo" },
+	{ icon: GitBranch, label: "Criar fluxo" },
+	{ icon: MessageSquare, label: "Responder com segurança" },
 ] as const;
 
 function RouteComponent() {
@@ -63,11 +63,11 @@ function RouteComponent() {
 					)}
 					<div className="space-y-3">
 						<h1 className="font-semibold text-4xl tracking-tight">
-							Access your {appName} workspace.
+							Acesse seu espaço de trabalho {appName}.
 						</h1>
 						<p className="max-w-md text-muted-foreground text-sm leading-6">
-							Sign in to manage devices, deploy flow automations, and monitor
-							conversation runs from the dashboard shell.
+							Entre para gerenciar dispositivos, publicar automações de fluxo e
+							acompanhar as execuções das conversas pelo painel.
 						</p>
 					</div>
 					<div className="grid max-w-md gap-2">
@@ -88,12 +88,14 @@ function RouteComponent() {
 				<Card className="mx-auto w-full max-w-md border-primary/15 bg-card/90 shadow-sm">
 					<CardHeader className="text-center">
 						<CardTitle>
-							{showSignUp ? "Create workspace account" : "Welcome back"}
+							{showSignUp
+								? "Criar conta do espaço de trabalho"
+								: "Bem-vindo de volta"}
 						</CardTitle>
 						<CardDescription>
 							{showSignUp
-								? "Create an account to start building WhatsApp flows."
-								: "Sign in to continue to your dashboard."}
+								? "Crie uma conta para começar a montar fluxos do WhatsApp."
+								: "Entre para continuar para o seu painel."}
 						</CardDescription>
 					</CardHeader>
 					<CardContent>

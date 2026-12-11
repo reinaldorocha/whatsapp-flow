@@ -1,4 +1,4 @@
-import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Button } from "@whatsapp-flow/ui/components/button";
 import {
 	Command,
@@ -68,6 +68,8 @@ import { MediaUpload } from "./media-upload";
 interface NodeConfigPanelProps {
 	node: Node | null;
 	flowId: string;
+	/** Dispositivo do fluxo (conta do Instagram) p/ listar mídias. */
+	deviceId?: string | null;
 	canRotateWebhookToken: boolean;
 	/** All flow nodes, used to extract variable names for autocomplete. */
 	allNodes?: Node[];
@@ -425,6 +427,11 @@ function TriggerChatScopeConfig({
 		<>
 			<Field label="Escopo da conversa">
 				<Select
+					items={{
+						any: "Qualquer conversa",
+						private: "Conversas privadas",
+						groups: "Grupos",
+					}}
 					value={chatScope}
 					onValueChange={(value) =>
 						onUpdate({ chatScope: value as TriggerNodeData["chatScope"] })
@@ -1383,7 +1390,7 @@ function InteractiveQuickReplyConfig({
 			</Field>
 			<div className="flex flex-col gap-1">
 				<div className="flex items-center justify-between">
-					<span className="text-[10px] text-muted-foreground">Options</span>
+					<span className="text-[10px] text-muted-foreground">Opções</span>
 					<Button
 						type="button"
 						variant="ghost"
@@ -1591,6 +1598,12 @@ function ConditionConfig({
 		<>
 			<Field label="Campo">
 				<Select
+					items={Object.fromEntries(
+						flowVars.map((variable) => [
+							variable,
+							getVariableMeta(variable).label,
+						]),
+					)}
 					value={data.field ?? "message.text"}
 					onValueChange={(value) => {
 						if (value) onUpdate({ field: value });
@@ -1613,6 +1626,12 @@ function ConditionConfig({
 			</Field>
 			<Field label="Operador">
 				<Select
+					items={{
+						equals: "é igual a",
+						contains: "contém",
+						"starts-with": "começa com",
+						regex: "regex",
+					}}
 					value={data.operator ?? "contains"}
 					onValueChange={(value) =>
 						onUpdate({ operator: value as LogicNodeData["operator"] })
@@ -1648,18 +1667,105 @@ function DelayConfig({
 	data: LogicNodeData;
 	onUpdate: (d: Partial<FlowNodeData>) => void;
 }) {
-	return (
-		<Field label="Aguardar (segundos)">
+	const mode = data.delayMode ?? "fixed";
+	const unit = data.delayUnit ?? "seconds";
+	const value = data.delayValue ?? data.delaySeconds ?? 5;
+	const numberInput = (
+		label: string,
+		current: number,
+		onChange: (next: number) => void,
+	) => (
+		<Field label={label}>
 			<Input
 				className="h-7 text-xs"
 				type="number"
-				min={1}
-				value={data.delaySeconds ?? 5}
-				onChange={(e) =>
-					onUpdate({ delaySeconds: Number.parseInt(e.target.value, 10) || 0 })
-				}
+				min={0}
+				value={current}
+				onChange={(e) => onChange(Number.parseInt(e.target.value, 10) || 0)}
 			/>
 		</Field>
+	);
+	return (
+		<>
+			<Field label="Modo de espera">
+				<Select
+					items={{
+						fixed: "Tempo fixo",
+						random: "Tempo aleatório (entre mínimo e máximo)",
+					}}
+					value={mode}
+					onValueChange={(next) =>
+						onUpdate({
+							delayMode: next as LogicNodeData["delayMode"],
+							delayValue: value,
+							delayMin: data.delayMin ?? value,
+							delayMax: data.delayMax ?? value,
+							delayUnit: unit,
+						})
+					}
+				>
+					<SelectTrigger className="h-7 w-full text-xs" size="sm">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value="fixed">Tempo fixo</SelectItem>
+						<SelectItem value="random">
+							Tempo aleatório (entre mínimo e máximo)
+						</SelectItem>
+					</SelectContent>
+				</Select>
+			</Field>
+			<Field label="Unidade">
+				<Select
+					items={{
+						seconds: "Segundos",
+						minutes: "Minutos",
+						hours: "Horas",
+					}}
+					value={unit}
+					onValueChange={(next) =>
+						onUpdate({ delayUnit: next as LogicNodeData["delayUnit"] })
+					}
+				>
+					<SelectTrigger className="h-7 w-full text-xs" size="sm">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value="seconds">Segundos</SelectItem>
+						<SelectItem value="minutes">Minutos</SelectItem>
+						<SelectItem value="hours">Horas</SelectItem>
+					</SelectContent>
+				</Select>
+			</Field>
+			{mode === "random" ? (
+				<>
+					{numberInput("Mínimo", data.delayMin ?? value, (next) =>
+						onUpdate({ delayMin: next }),
+					)}
+					{numberInput("Máximo", data.delayMax ?? value, (next) =>
+						onUpdate({ delayMax: next }),
+					)}
+					<p className="text-[10px] text-muted-foreground">
+						A cada execução, espera um tempo sorteado entre o mínimo e o máximo
+						(atraso inteligente, como no UaiFlow).
+					</p>
+				</>
+			) : (
+				numberInput("Aguardar", value, (next) =>
+					onUpdate({
+						delayValue: next,
+						delayMode: "fixed",
+						delayUnit: unit,
+						delaySeconds:
+							unit === "hours"
+								? next * 3600
+								: unit === "minutes"
+									? next * 60
+									: next,
+					}),
+				)
+			)}
+		</>
 	);
 }
 
@@ -1947,6 +2053,7 @@ function WebhookCallConfig({
 		<>
 			<Field label="Método">
 				<Select
+					items={{ GET: "GET", POST: "POST", PUT: "PUT" }}
 					value={data.webhookMethod ?? "POST"}
 					onValueChange={(value) =>
 						onUpdate({
@@ -1975,6 +2082,12 @@ function WebhookCallConfig({
 			<Field label="Autenticação">
 				<div className="flex flex-col gap-2">
 					<Select
+						items={{
+							none: "Nenhuma",
+							bearer: "Bearer token",
+							basic: "Autenticação básica",
+							api_key: "Chave de API",
+						}}
 						value={auth.type}
 						onValueChange={(value) => {
 							if (value === "bearer") updateAuth({ type: "bearer" });
@@ -2241,6 +2354,11 @@ function IgSendDmConfig({
 			/>
 			<Field label="Modo de envio">
 				<Select
+					items={{
+						auto: "Automático (resposta privada no comentário, depois DM)",
+						dm: "Sempre DM",
+						private_reply: "Sempre resposta privada ao comentário",
+					}}
 					value={data.igDmMode ?? "auto"}
 					onValueChange={(value) =>
 						onUpdate({
@@ -2303,6 +2421,12 @@ function IgSendMediaConfig({
 		<>
 			<Field label="Tipo de mídia">
 				<Select
+					items={{
+						image: "Imagem",
+						gif: "GIF (enviado como imagem)",
+						video: "Vídeo",
+						audio: "Áudio",
+					}}
 					value={data.igMediaType ?? "image"}
 					onValueChange={(value) =>
 						onUpdate({
@@ -2315,6 +2439,7 @@ function IgSendMediaConfig({
 					</SelectTrigger>
 					<SelectContent>
 						<SelectItem value="image">Imagem</SelectItem>
+						<SelectItem value="gif">GIF (enviado como imagem)</SelectItem>
 						<SelectItem value="video">Vídeo</SelectItem>
 						<SelectItem value="audio">Áudio</SelectItem>
 					</SelectContent>
@@ -2338,18 +2463,706 @@ function IgSendMediaConfig({
 	);
 }
 
-function TriggerInstagramConfig({
+function IgPublicReplyConfig({
 	data,
 	onUpdate,
 }: {
+	data: ActionNodeData;
+	onUpdate: (d: Partial<FlowNodeData>) => void;
+}) {
+	const texts = data.igPublicReplies?.length
+		? data.igPublicReplies
+		: [data.igText ?? ""];
+	const updateTexts = (next: string[]) => onUpdate({ igPublicReplies: next });
+	return (
+		<>
+			<Field label="Modo de rotação">
+				<Select
+					items={{
+						random: "Rotação aleatória entre os textos",
+						fixed: "Sempre o primeiro texto",
+					}}
+					value={data.igPublicReplyMode ?? "random"}
+					onValueChange={(value) =>
+						onUpdate({
+							igPublicReplyMode: value as ActionNodeData["igPublicReplyMode"],
+						})
+					}
+				>
+					<SelectTrigger className="h-7 w-full text-xs" size="sm">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value="random">
+							Rotação aleatória entre os textos
+						</SelectItem>
+						<SelectItem value="fixed">Sempre o primeiro texto</SelectItem>
+					</SelectContent>
+				</Select>
+			</Field>
+			<div className="flex flex-col gap-1">
+				<div className="flex items-center justify-between">
+					<span className="text-[10px] text-muted-foreground">
+						Textos da resposta pública ({texts.length})
+					</span>
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon-xs"
+						onClick={() => updateTexts([...texts, ""])}
+						aria-label="Adicionar texto"
+					>
+						<Plus className="size-3" />
+					</Button>
+				</div>
+				{texts.map((item, index) => (
+					<div key={index} className="flex items-start gap-1">
+						<Textarea
+							className="min-h-[44px] flex-1 text-xs"
+							placeholder="Te chamei na DM, {{username}}!"
+							value={item}
+							onChange={(e) => {
+								const next = [...texts];
+								next[index] = e.target.value;
+								updateTexts(next);
+							}}
+						/>
+						{texts.length > 1 && (
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon-xs"
+								className="text-muted-foreground hover:text-destructive"
+								onClick={() => updateTexts(texts.filter((_, i) => i !== index))}
+								aria-label="Remover texto"
+							>
+								<X className="size-3" />
+							</Button>
+						)}
+					</div>
+				))}
+				<p className="text-[10px] text-muted-foreground">
+					Variar o texto evita respostas repetidas no comentário. Aceita{" "}
+					{"{{username}}"} e {"{{comentario}}"}.
+				</p>
+			</div>
+		</>
+	);
+}
+
+function IgButtonsConfig({
+	data,
+	onUpdate,
+}: {
+	data: ActionNodeData;
+	onUpdate: (d: Partial<FlowNodeData>) => void;
+}) {
+	const buttons = data.igButtons ?? [];
+	const updateButtons = (next: NonNullable<ActionNodeData["igButtons"]>) =>
+		onUpdate({ igButtons: next });
+	const patchButton = (
+		index: number,
+		patch: Partial<NonNullable<ActionNodeData["igButtons"]>[number]>,
+	) => {
+		const next = [...buttons];
+		next[index] = { ...next[index], ...patch } as (typeof next)[number];
+		updateButtons(next);
+	};
+	return (
+		<>
+			<IgTextField
+				data={data}
+				label="Texto da mensagem"
+				placeholder="Escolha uma opção abaixo, {{username}}"
+				onUpdate={onUpdate}
+			/>
+			<div className="flex flex-col gap-2">
+				<div className="flex items-center justify-between">
+					<span className="text-[10px] text-muted-foreground">
+						Botões ({buttons.length}/3)
+					</span>
+					{buttons.length < 3 && (
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon-xs"
+							onClick={() =>
+								updateButtons([
+									...buttons,
+									{
+										id: `btn_${Date.now()}`,
+										title: "",
+										kind: "postback",
+										payload: `opcao_${buttons.length + 1}`,
+									},
+								])
+							}
+							aria-label="Adicionar botão"
+						>
+							<Plus className="size-3" />
+						</Button>
+					)}
+				</div>
+				{buttons.map((button, index) => (
+					<div
+						key={button.id}
+						className="flex flex-col gap-1 rounded-md border p-2"
+					>
+						<div className="flex items-center gap-1">
+							<Input
+								className="h-7 flex-1 text-xs"
+								maxLength={20}
+								placeholder={`Botão ${index + 1} (máx. 20 caracteres)`}
+								value={button.title}
+								onChange={(e) => patchButton(index, { title: e.target.value })}
+							/>
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon-xs"
+								className="text-muted-foreground hover:text-destructive"
+								onClick={() =>
+									updateButtons(buttons.filter((_, i) => i !== index))
+								}
+								aria-label="Remover botão"
+							>
+								<X className="size-3" />
+							</Button>
+						</div>
+						<Select
+							items={{
+								postback: "Payload (ramifica o fluxo ao tocar)",
+								web_url: "Link (abre uma URL)",
+							}}
+							value={button.kind}
+							onValueChange={(value) =>
+								patchButton(index, {
+									kind: value as "web_url" | "postback",
+								})
+							}
+						>
+							<SelectTrigger className="h-7 w-full text-xs" size="sm">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="postback">
+									Payload (ramifica o fluxo ao tocar)
+								</SelectItem>
+								<SelectItem value="web_url">Link (abre uma URL)</SelectItem>
+							</SelectContent>
+						</Select>
+						{button.kind === "postback" ? (
+							<Input
+								className="h-7 text-xs"
+								placeholder="Payload, ex.: etapa:bonus"
+								value={button.payload ?? ""}
+								onChange={(e) =>
+									patchButton(index, { payload: e.target.value })
+								}
+							/>
+						) : (
+							<Input
+								className="h-7 text-xs"
+								placeholder="https://..."
+								value={button.url ?? ""}
+								onChange={(e) => patchButton(index, { url: e.target.value })}
+							/>
+						)}
+					</div>
+				))}
+				<p className="text-[10px] text-muted-foreground">
+					Botão de payload: o fluxo aguarda o toque e segue pela saída daquela
+					opção no canvas. Botão de link não aguarda resposta.
+				</p>
+			</div>
+			<Button
+				type="button"
+				variant="outline"
+				size="sm"
+				className="h-7 text-xs"
+				onClick={() =>
+					onUpdate({
+						igText:
+							data.igText ||
+							"Para receber, siga o perfil e toque em Já Segui 👇",
+						igButtons: [
+							{
+								id: `btn_${Date.now()}_seguir`,
+								title: "🔗 Seguir Agora",
+								kind: "web_url",
+								url: "{{perfil_conta_url}}",
+							},
+							{
+								id: `btn_${Date.now()}_segui`,
+								title: "✅ Já Segui",
+								kind: "postback",
+								payload: "ja_segui",
+							},
+						],
+					})
+				}
+			>
+				Usar botões Seguir Agora / Já Segui
+			</Button>
+			<ReplyWaitSettings
+				data={data}
+				onUpdate={onUpdate}
+				description="Tempo aguardando o toque num botão de payload."
+			/>
+		</>
+	);
+}
+
+function IgQuickRepliesConfig({
+	data,
+	onUpdate,
+}: {
+	data: ActionNodeData;
+	onUpdate: (d: Partial<FlowNodeData>) => void;
+}) {
+	const replies = data.igQuickReplies ?? [];
+	const updateReplies = (next: NonNullable<ActionNodeData["igQuickReplies"]>) =>
+		onUpdate({ igQuickReplies: next });
+	const patchReply = (
+		index: number,
+		patch: Partial<NonNullable<ActionNodeData["igQuickReplies"]>[number]>,
+	) => {
+		const next = [...replies];
+		next[index] = { ...next[index], ...patch } as (typeof next)[number];
+		updateReplies(next);
+	};
+	return (
+		<>
+			<IgTextField
+				data={data}
+				label="Texto da pergunta"
+				placeholder="Você quer receber o link, {{username}}?"
+				onUpdate={onUpdate}
+			/>
+			<div className="flex flex-col gap-2">
+				<div className="flex items-center justify-between">
+					<span className="text-[10px] text-muted-foreground">
+						Respostas rápidas ({replies.length}/13)
+					</span>
+					{replies.length < 13 && (
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon-xs"
+							onClick={() =>
+								updateReplies([
+									...replies,
+									{
+										id: `qr_${Date.now()}`,
+										title: "",
+										payload: `opcao_${replies.length + 1}`,
+									},
+								])
+							}
+							aria-label="Adicionar resposta rápida"
+						>
+							<Plus className="size-3" />
+						</Button>
+					)}
+				</div>
+				{replies.map((reply, index) => (
+					<div
+						key={reply.id}
+						className="flex flex-col gap-1 rounded-md border p-2"
+					>
+						<div className="flex items-center gap-1">
+							<Input
+								className="h-7 flex-1 text-xs"
+								maxLength={20}
+								placeholder={`Resposta ${index + 1} (máx. 20 caracteres)`}
+								value={reply.title}
+								onChange={(e) => patchReply(index, { title: e.target.value })}
+							/>
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon-xs"
+								className="text-muted-foreground hover:text-destructive"
+								onClick={() =>
+									updateReplies(replies.filter((_, i) => i !== index))
+								}
+								aria-label="Remover resposta rápida"
+							>
+								<X className="size-3" />
+							</Button>
+						</div>
+						<Input
+							className="h-7 text-xs"
+							placeholder="Payload, ex.: quero_receber"
+							value={reply.payload}
+							onChange={(e) => patchReply(index, { payload: e.target.value })}
+						/>
+					</div>
+				))}
+				<p className="text-[10px] text-muted-foreground">
+					O fluxo aguarda a pessoa tocar numa resposta e segue pela saída
+					daquela opção no canvas.
+				</p>
+			</div>
+			<ReplyWaitSettings
+				data={data}
+				onUpdate={onUpdate}
+				description="Tempo aguardando o toque numa resposta rápida."
+			/>
+		</>
+	);
+}
+
+function IgLinkConfig({
+	data,
+	onUpdate,
+}: {
+	data: ActionNodeData;
+	onUpdate: (d: Partial<FlowNodeData>) => void;
+}) {
+	return (
+		<>
+			<IgTextField
+				data={data}
+				label="Texto com link"
+				placeholder="Aqui está o seu acesso, {{username}} 👇"
+				onUpdate={onUpdate}
+			/>
+			<Field label="Botão do link">
+				<Input
+					className="h-7 text-xs"
+					maxLength={20}
+					placeholder="Ex.: Acessar agora"
+					value={data.igButtonLabel ?? ""}
+					onChange={(e) => onUpdate({ igButtonLabel: e.target.value })}
+				/>
+			</Field>
+			<Field label="URL">
+				<Input
+					className="h-7 text-xs"
+					placeholder="https://..."
+					value={data.igButtonUrl ?? ""}
+					onChange={(e) => onUpdate({ igButtonUrl: e.target.value })}
+				/>
+			</Field>
+		</>
+	);
+}
+
+function IgConnectFlowConfig({
+	data,
+	flowId,
+	onUpdate,
+}: {
+	data: ActionNodeData;
+	flowId: string;
+	onUpdate: (d: Partial<FlowNodeData>) => void;
+}) {
+	const organization = useActiveOrganization();
+	const trpc = useTRPC();
+	const flowsQuery = useQuery(
+		trpc.flow.list.queryOptions({ tenantId: organization.id }),
+	);
+	const flows = (flowsQuery.data ?? []).filter((item) => item.id !== flowId);
+	return (
+		<>
+			<Field label="Fluxo de destino">
+				<Select
+					items={Object.fromEntries(
+						flows.map((item) => [
+							item.id,
+							`${item.name}${item.status !== "active" ? " (inativo)" : ""}`,
+						]),
+					)}
+					value={data.igTargetFlowId || undefined}
+					onValueChange={(value) => {
+						if (!value) return;
+						const target = flows.find((item) => item.id === value);
+						onUpdate({
+							igTargetFlowId: value,
+							igTargetFlowName: target?.name ?? "",
+						});
+					}}
+				>
+					<SelectTrigger className="h-7 w-full text-xs" size="sm">
+						<SelectValue placeholder="Escolha o outro fluxo" />
+					</SelectTrigger>
+					<SelectContent>
+						{flows.map((item) => (
+							<SelectItem key={item.id} value={item.id}>
+								{item.name}
+								{item.status !== "active" ? " (inativo)" : ""}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			</Field>
+			<p className="text-[10px] text-muted-foreground">
+				Ao chegar aqui, a pessoa pula para o outro fluxo (mesma conta do
+				Instagram, mesmas variáveis e tags) e este fluxo termina. O fluxo de
+				destino precisa estar ativo e vinculado à mesma conta.
+			</p>
+		</>
+	);
+}
+
+function IgFollowerConditionConfig({
+	data,
+	onUpdate,
+}: {
+	data: LogicNodeData;
+	onUpdate: (d: Partial<FlowNodeData>) => void;
+}) {
+	return (
+		<>
+			<p className="text-[10px] text-muted-foreground">
+				Consulta a Meta na execução: segue pela saída “sim” se a pessoa segue o
+				perfil conectado; senão, pela saída “não”.
+			</p>
+			<Field label="Portão de seguidor (opcional)">
+				<Textarea
+					className="min-h-[64px] text-xs"
+					placeholder="Mensagem para quem não segue. Vazio = só ramifica sim/não."
+					value={data.igGateText ?? ""}
+					onChange={(e) => onUpdate({ igGateText: e.target.value })}
+				/>
+			</Field>
+			{data.igGateText?.trim() ? (
+				<>
+					<Field label="Botão para seguir">
+						<Input
+							className="h-7 text-xs"
+							maxLength={20}
+							placeholder="🔗 Seguir Agora"
+							value={data.igGateFollowLabel ?? ""}
+							onChange={(e) => onUpdate({ igGateFollowLabel: e.target.value })}
+						/>
+					</Field>
+					<Field label="URL do perfil (vazio = perfil da conta conectada)">
+						<Input
+							className="h-7 text-xs"
+							placeholder="{{perfil_conta_url}}"
+							value={data.igGateFollowUrl ?? ""}
+							onChange={(e) => onUpdate({ igGateFollowUrl: e.target.value })}
+						/>
+					</Field>
+					<Field label="Botão de confirmação">
+						<Input
+							className="h-7 text-xs"
+							maxLength={20}
+							placeholder="✅ Já Segui"
+							value={data.igGateConfirmLabel ?? ""}
+							onChange={(e) => onUpdate({ igGateConfirmLabel: e.target.value })}
+						/>
+					</Field>
+					<ReplyWaitSettings
+						data={data}
+						onUpdate={onUpdate}
+						description="Tempo aguardando o toque em “Já Segui”; ao tocar, confere de novo se segue."
+					/>
+					<p className="text-[10px] text-muted-foreground">
+						Quem não segue recebe a mensagem com os botões e o fluxo aguarda o
+						“Já Segui” para conferir novamente. Ligue a saída “sim” na entrega e
+						a “não” no que acontece se desistir.
+					</p>
+				</>
+			) : null}
+		</>
+	);
+}
+
+function IgMediaPicker({
+	data,
+	deviceId,
+	onUpdate,
+}: {
 	data: TriggerNodeData;
+	deviceId?: string | null;
+	onUpdate: (d: Partial<FlowNodeData>) => void;
+}) {
+	const organization = useActiveOrganization();
+	const trpc = useTRPC();
+	const selectedIds = [
+		...new Set([
+			...(data.postIds ?? []),
+			...(data.postId?.trim() ? [data.postId.trim()] : []),
+		]),
+	];
+	const [specific, setSpecific] = useState(selectedIds.length > 0);
+	const [manualId, setManualId] = useState("");
+	const mediaQuery = useQuery({
+		...trpc.instagram.listMedia.queryOptions({
+			tenantId: organization.id,
+			deviceId: deviceId ?? null,
+		}),
+		enabled: specific,
+	});
+	const midias = mediaQuery.data?.midias ?? [];
+	const setSelected = (ids: string[]) =>
+		onUpdate({ postIds: ids, postId: ids[0] ?? "" });
+	const toggle = (id: string) =>
+		setSelected(
+			selectedIds.includes(id)
+				? selectedIds.filter((item) => item !== id)
+				: [...selectedIds, id],
+		);
+	return (
+		<div className="flex flex-col gap-2">
+			<Field label="Post / Reel / Story">
+				<Select
+					items={{
+						all: "Todos os posts/stories",
+						specific: "Específicos (escolher)",
+					}}
+					value={specific ? "specific" : "all"}
+					onValueChange={(value) => {
+						if (value === "all") {
+							setSpecific(false);
+							setSelected([]);
+						} else {
+							setSpecific(true);
+						}
+					}}
+				>
+					<SelectTrigger className="h-7 w-full text-xs" size="sm">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value="all">Todos os posts/stories</SelectItem>
+						<SelectItem value="specific">Específicos (escolher)</SelectItem>
+					</SelectContent>
+				</Select>
+			</Field>
+			{specific && (
+				<>
+					{selectedIds.length > 0 && (
+						<p className="text-[10px] text-muted-foreground">
+							{selectedIds.length} selecionado(s): {selectedIds.join(", ")}
+						</p>
+					)}
+					{mediaQuery.isLoading ? (
+						<p className="text-[10px] text-muted-foreground">
+							Carregando posts, reels e stories da conta...
+						</p>
+					) : mediaQuery.data?.erro ? (
+						<p className="text-[10px] text-muted-foreground">
+							{mediaQuery.data.erro}. Você ainda pode colar o ID da mídia
+							abaixo.
+						</p>
+					) : midias.length === 0 ? (
+						<p className="text-[10px] text-muted-foreground">
+							Nenhum post, reel ou story ativo retornado pela Meta.
+						</p>
+					) : (
+						<div className="flex max-h-64 flex-col gap-1 overflow-y-auto pr-1">
+							{midias.map((midia) => {
+								const selected = selectedIds.includes(midia.id);
+								const imageUrl = midia.thumbnailUrl || midia.mediaUrl;
+								return (
+									<button
+										key={midia.id}
+										type="button"
+										onClick={() => toggle(midia.id)}
+										className={`flex items-center gap-2 rounded-md border p-1.5 text-left text-[10px] ${
+											selected
+												? "border-emerald-500 bg-emerald-500/10"
+												: "border-border hover:bg-muted/50"
+										}`}
+									>
+										{imageUrl ? (
+											<img
+												alt=""
+												src={imageUrl}
+												className="size-10 shrink-0 rounded object-cover"
+												onError={(event) => {
+													event.currentTarget.style.display = "none";
+												}}
+											/>
+										) : (
+											<span className="grid size-10 shrink-0 place-items-center rounded bg-muted text-muted-foreground">
+												{midia.isStory ? "Story" : "Mídia"}
+											</span>
+										)}
+										<span className="min-w-0 flex-1">
+											<span className="block font-medium">
+												{midia.isStory
+													? "Story"
+													: midia.mediaType === "VIDEO"
+														? "Reel/vídeo"
+														: midia.mediaType === "CAROUSEL_ALBUM"
+															? "Carrossel"
+															: "Post"}
+												{selected ? " · selecionado" : ""}
+											</span>
+											<span className="block truncate text-muted-foreground">
+												{midia.caption || midia.id}
+											</span>
+										</span>
+									</button>
+								);
+							})}
+						</div>
+					)}
+					<div className="flex gap-1">
+						<Input
+							className="h-7 flex-1 text-xs"
+							placeholder="Ou cole o ID da mídia"
+							value={manualId}
+							onChange={(e) => setManualId(e.target.value)}
+						/>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							className="h-7 text-xs"
+							onClick={() => {
+								const id = manualId.trim();
+								if (id && !selectedIds.includes(id)) {
+									setSelected([...selectedIds, id]);
+								}
+								setManualId("");
+							}}
+						>
+							Adicionar
+						</Button>
+					</div>
+					{selectedIds.length > 0 && (
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							className="h-6 w-fit px-1 text-[10px]"
+							onClick={() => setSelected([])}
+						>
+							Limpar seleção
+						</Button>
+					)}
+				</>
+			)}
+		</div>
+	);
+}
+
+function TriggerInstagramConfig({
+	data,
+	deviceId,
+	onUpdate,
+}: {
+	data: TriggerNodeData;
+	deviceId?: string | null;
 	onUpdate: (d: Partial<FlowNodeData>) => void;
 }) {
 	const isComment = data.triggerKind === "instagram_comment";
+	const isStory = data.triggerKind === "instagram_story";
 	return (
 		<>
 			<Field label="Correspondência da palavra-chave">
 				<Select
+					items={{
+						contains: "Contém a palavra-chave",
+						exact: "Texto exato",
+						any: "Qualquer texto",
+					}}
 					value={data.matchType ?? "contains"}
 					onValueChange={(value) =>
 						onUpdate({
@@ -2370,19 +3183,34 @@ function TriggerInstagramConfig({
 			{data.matchType !== "any" && (
 				<TriggerKeywordConfig data={data} onUpdate={onUpdate} />
 			)}
-			{isComment && (
-				<Field label="Post específico (opcional)">
-					<Input
-						className="h-7 text-xs"
-						placeholder="ID da mídia; vazio = qualquer post"
-						value={data.postId ?? ""}
-						onChange={(e) => onUpdate({ postId: e.target.value })}
-					/>
-				</Field>
+			{(isComment || isStory) && (
+				<IgMediaPicker data={data} deviceId={deviceId} onUpdate={onUpdate} />
 			)}
+			<Field label="Gatilho por tag (opcional)">
+				<Input
+					className="h-7 text-xs"
+					placeholder="Tags separadas por vírgula, ex.: quente, vip"
+					value={(data.tagNames ?? []).join(", ")}
+					onChange={(e) =>
+						onUpdate({
+							tagNames: e.target.value
+								.split(",")
+								.map((item) => item.trim())
+								.filter(Boolean),
+						})
+					}
+				/>
+				<p className="text-[10px] text-muted-foreground">
+					Vazio = qualquer pessoa. Com tags, só dispara para quem já tiver pelo
+					menos uma delas.
+				</p>
+			</Field>
 			<p className="text-[10px] text-muted-foreground">
-				O fluxo precisa estar vinculado à conta do Instagram (campo Dispositivo
-				do fluxo) e ativo para disparar.
+				Configure a resposta nos blocos do Instagram: Resposta pública com
+				rotação, Responder no privado, Botão/link/payload, Respostas rápidas e o
+				portão de seguidor no bloco Segue o perfil? (Seguir Agora / Já Segui). O
+				fluxo precisa estar vinculado à conta do Instagram (campo Dispositivo do
+				fluxo) e ativo para disparar.
 			</p>
 		</>
 	);
@@ -2391,11 +3219,13 @@ function TriggerInstagramConfig({
 function TriggerConfigForm({
 	data,
 	flowId,
+	deviceId,
 	canRotateWebhookToken,
 	onUpdate,
 }: {
 	data: TriggerNodeData;
 	flowId: string;
+	deviceId?: string | null;
 	canRotateWebhookToken: boolean;
 	onUpdate: (d: Partial<FlowNodeData>) => void;
 }) {
@@ -2404,6 +3234,15 @@ function TriggerConfigForm({
 		<div className="flex flex-col gap-3">
 			<Field label="Tipo de gatilho">
 				<Select
+					items={{
+						keyword: "Palavra-chave",
+						any_message: "Qualquer mensagem",
+						webhook: "Webhook",
+						schedule: "Agendamento",
+						instagram_comment: "Comentário no Instagram",
+						instagram_dm: "DM no Instagram",
+						instagram_story: "Resposta a story no Instagram",
+					}}
 					value={kind}
 					onValueChange={(value) =>
 						onUpdate({ triggerKind: value as TriggerNodeData["triggerKind"] })
@@ -2445,7 +3284,11 @@ function TriggerConfigForm({
 			{(kind === "instagram_comment" ||
 				kind === "instagram_dm" ||
 				kind === "instagram_story") && (
-				<TriggerInstagramConfig data={data} onUpdate={onUpdate} />
+				<TriggerInstagramConfig
+					data={data}
+					deviceId={deviceId}
+					onUpdate={onUpdate}
+				/>
 			)}
 			{kind === "any_message" && (
 				<p className="text-[10px] text-muted-foreground">
@@ -2552,13 +3395,7 @@ function LogicConfigForm({
 				/>
 			);
 		case "ig-follower-condition":
-			return (
-				<p className="text-[10px] text-muted-foreground">
-					Consulta a Meta na execução: segue pela saída “sim” se a pessoa segue
-					o perfil conectado; senão, pela saída “não” (use para pedir para
-					seguir antes de entregar o link).
-				</p>
-			);
+			return <IgFollowerConditionConfig data={data} onUpdate={onUpdate} />;
 		case "delay":
 			return <DelayConfig data={data} onUpdate={onUpdate} />;
 		case "set-variable":
@@ -2576,9 +3413,11 @@ function LogicConfigForm({
 
 function ActionConfigForm({
 	data,
+	flowId,
 	onUpdate,
 }: {
 	data: ActionNodeData;
+	flowId: string;
 	onUpdate: (d: Partial<FlowNodeData>) => void;
 }) {
 	switch (data.nodeType) {
@@ -2617,6 +3456,45 @@ function ActionConfigForm({
 			);
 		case "ig-send-media":
 			return <IgSendMediaConfig data={data} onUpdate={onUpdate} />;
+		case "ig-private-reply":
+			return (
+				<IgTextField
+					data={data}
+					label="Mensagem privada"
+					placeholder="Oi, {{username}}! Aqui está o acesso 👇"
+					onUpdate={onUpdate}
+				/>
+			);
+		case "ig-public-reply":
+			return <IgPublicReplyConfig data={data} onUpdate={onUpdate} />;
+		case "ig-button-message":
+			return <IgButtonsConfig data={data} onUpdate={onUpdate} />;
+		case "ig-quick-replies":
+			return <IgQuickRepliesConfig data={data} onUpdate={onUpdate} />;
+		case "ig-link":
+			return <IgLinkConfig data={data} onUpdate={onUpdate} />;
+		case "ig-send-reaction":
+			return (
+				<>
+					<Field label="Emoji da reação">
+						<Input
+							className="h-7 text-xs"
+							maxLength={8}
+							placeholder="❤️"
+							value={data.igReactionEmoji ?? ""}
+							onChange={(e) => onUpdate({ igReactionEmoji: e.target.value })}
+						/>
+					</Field>
+					<p className="text-[10px] text-muted-foreground">
+						Reage à última DM recebida da pessoa. Em fluxo de comentário não há
+						DM para reagir e o bloco registra erro.
+					</p>
+				</>
+			);
+		case "ig-connect-flow":
+			return (
+				<IgConnectFlowConfig data={data} flowId={flowId} onUpdate={onUpdate} />
+			);
 		default:
 			return (
 				<p className="text-[10px] text-muted-foreground">
@@ -2629,6 +3507,7 @@ function ActionConfigForm({
 export function NodeConfigPanel({
 	node,
 	flowId,
+	deviceId,
 	canRotateWebhookToken,
 	allNodes,
 	edges,
@@ -2657,6 +3536,7 @@ export function NodeConfigPanel({
 				<TriggerConfigForm
 					data={data as TriggerNodeData}
 					flowId={flowId}
+					deviceId={deviceId}
 					canRotateWebhookToken={canRotateWebhookToken}
 					onUpdate={handleUpdate}
 				/>
@@ -2697,6 +3577,7 @@ export function NodeConfigPanel({
 			configForm = (
 				<ActionConfigForm
 					data={data as ActionNodeData}
+					flowId={flowId}
 					onUpdate={handleUpdate}
 				/>
 			);

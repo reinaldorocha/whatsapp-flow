@@ -52,7 +52,7 @@ function prettyJson(value: unknown) {
 }
 
 function formatTimestamp(value: Date | string) {
-	return new Date(value).toLocaleString();
+	return new Date(value).toLocaleString("pt-BR");
 }
 
 function targetLabel(log: AuditLogSummary) {
@@ -101,10 +101,12 @@ function AuditPage() {
 		trpc.audit.verifyRange.mutationOptions({
 			onSuccess: (result) => {
 				if (result.valid) {
-					toast.success(`Audit chain verified (${result.rowCount} rows)`);
+					toast.success(
+						`Cadeia de auditoria verificada (${result.rowCount} linhas)`,
+					);
 				} else {
 					toast.error(
-						`Audit verification failed (${result.failures.length} issues)`,
+						`A verificação da auditoria falhou (${result.failures.length} problema${result.failures.length === 1 ? "" : "s"})`,
 					);
 				}
 			},
@@ -124,7 +126,7 @@ function AuditPage() {
 				link.click();
 				URL.revokeObjectURL(url);
 				void exportsQuery.refetch();
-				toast.success("Audit export generated");
+				toast.success("Exportação da auditoria gerada");
 			},
 			onError: (error) => toast.error(error.message),
 		}),
@@ -143,10 +145,12 @@ function AuditPage() {
 	if (auditQuery.error) {
 		return (
 			<div className="space-y-2">
-				<h2 className="font-semibold text-xl">Audit log unavailable</h2>
+				<h2 className="font-semibold text-xl">
+					Registro de auditoria indisponível
+				</h2>
 				<p className="text-muted-foreground text-sm">
 					{auditQuery.error.message === "Admin access required"
-						? "You do not have access to audit logs."
+						? "Você não tem acesso aos registros de auditoria."
 						: auditQuery.error.message}
 				</p>
 			</div>
@@ -158,20 +162,20 @@ function AuditPage() {
 			<div className="space-y-1">
 				<h2 className="flex items-center gap-2 font-semibold text-2xl tracking-tight">
 					<ClipboardList className="size-6 text-primary" />
-					Audit log
+					Registro de auditoria
 				</h2>
 				<p className="text-muted-foreground text-sm">
-					Review sensitive admin, user, settings, auth-provider, and device
-					actions.
+					Revise ações sensíveis de administradores, usuários, configurações,
+					provedores de autenticação e dispositivos.
 				</p>
 			</div>
 
 			<Card>
 				<CardHeader>
-					<CardTitle>Security activity</CardTitle>
+					<CardTitle>Atividade de segurança</CardTitle>
 					<CardDescription>
-						Audit events are append-only and redact known secret-bearing keys
-						before persistence.
+						Os eventos de auditoria são somente de acréscimo e ocultam chaves
+						conhecidas com segredos antes de gravar.
 					</CardDescription>
 				</CardHeader>
 				<CardContent className="space-y-4">
@@ -180,29 +184,29 @@ function AuditPage() {
 							<Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
 							<Input
 								className="pl-9"
-								placeholder="Search actor, action, target"
+								placeholder="Buscar ator, ação, alvo"
 								value={query}
 								onChange={(event) => setQuery(event.target.value)}
 							/>
 						</div>
 						<Input
-							placeholder="Action filter"
+							placeholder="Filtrar por ação"
 							value={action}
 							onChange={(event) => setAction(event.target.value)}
 						/>
 						<Input
-							placeholder="Target type"
+							placeholder="Tipo do alvo"
 							value={targetType}
 							onChange={(event) => setTargetType(event.target.value)}
 						/>
 						<Input
-							aria-label="From date"
+							aria-label="Data inicial"
 							type="date"
 							value={from}
 							onChange={(event) => setFrom(event.target.value)}
 						/>
 						<Input
-							aria-label="To date"
+							aria-label="Data final"
 							type="date"
 							value={to}
 							onChange={(event) => setTo(event.target.value)}
@@ -219,7 +223,7 @@ function AuditPage() {
 									onClick={() => verifyRange.mutate(rangeInput)}
 								>
 									<ShieldCheck className="size-4" />
-									Verify current range
+									Verificar o período atual
 								</Button>
 							)}
 							{canExport && (
@@ -230,7 +234,7 @@ function AuditPage() {
 									onClick={() => exportJson.mutate(rangeInput)}
 								>
 									<Download className="size-4" />
-									Export JSON
+									Exportar JSON
 								</Button>
 							)}
 						</div>
@@ -240,12 +244,12 @@ function AuditPage() {
 						<Table>
 							<TableHeader>
 								<TableRow>
-									<TableHead>Timestamp</TableHead>
-									<TableHead>Actor</TableHead>
-									<TableHead>Action</TableHead>
-									<TableHead>Target</TableHead>
+									<TableHead>Data e hora</TableHead>
+									<TableHead>Ator</TableHead>
+									<TableHead>Ação</TableHead>
+									<TableHead>Alvo</TableHead>
 									<TableHead>IP</TableHead>
-									<TableHead className="text-right">Details</TableHead>
+									<TableHead className="text-right">Detalhes</TableHead>
 								</TableRow>
 							</TableHeader>
 							<TableBody>
@@ -253,7 +257,7 @@ function AuditPage() {
 									<TableRow>
 										<TableCell colSpan={6}>
 											<div className="py-8 text-center text-muted-foreground text-sm">
-												Loading audit logs...
+												Carregando registros de auditoria...
 											</div>
 										</TableCell>
 									</TableRow>
@@ -263,7 +267,7 @@ function AuditPage() {
 											<TableCell className="whitespace-nowrap text-sm">
 												{formatTimestamp(log.createdAt)}
 											</TableCell>
-											<TableCell>{log.actorEmail ?? "System"}</TableCell>
+											<TableCell>{log.actorEmail ?? "Sistema"}</TableCell>
 											<TableCell>
 												<Badge variant="outline">{log.action}</Badge>
 											</TableCell>
@@ -284,7 +288,7 @@ function AuditPage() {
 													size="sm"
 													onClick={() => setSelectedId(log.id)}
 												>
-													View
+													Ver
 												</Button>
 											</TableCell>
 										</TableRow>
@@ -294,7 +298,8 @@ function AuditPage() {
 									<TableRow>
 										<TableCell colSpan={6}>
 											<div className="py-8 text-center text-muted-foreground text-sm">
-												No audit logs match the current filters.
+												Nenhum registro de auditoria corresponde aos filtros
+												atuais.
 											</div>
 										</TableCell>
 									</TableRow>
@@ -304,8 +309,8 @@ function AuditPage() {
 					</div>
 
 					<div className="flex items-center justify-between text-muted-foreground text-xs">
-						<span>{auditQuery.data?.total ?? 0} total events</span>
-						<span>Showing newest 50 events</span>
+						<span>{auditQuery.data?.total ?? 0} eventos no total</span>
+						<span>Mostrando os 50 eventos mais recentes</span>
 					</div>
 				</CardContent>
 			</Card>
@@ -313,10 +318,10 @@ function AuditPage() {
 			{canExport && (
 				<Card>
 					<CardHeader>
-						<CardTitle>Export history</CardTitle>
+						<CardTitle>Histórico de exportações</CardTitle>
 						<CardDescription>
-							Recent bounded JSON exports with manifest hashes for evidence
-							tracking.
+							Exportações JSON recentes e limitadas, com hashes de manifesto
+							para rastreio de evidências.
 						</CardDescription>
 					</CardHeader>
 					<CardContent>
@@ -324,10 +329,10 @@ function AuditPage() {
 							<Table>
 								<TableHeader>
 									<TableRow>
-										<TableHead>Generated</TableHead>
-										<TableHead>Rows</TableHead>
-										<TableHead>Sequence range</TableHead>
-										<TableHead>Manifest hash</TableHead>
+										<TableHead>Gerado em</TableHead>
+										<TableHead>Linhas</TableHead>
+										<TableHead>Intervalo de sequência</TableHead>
+										<TableHead>Hash do manifesto</TableHead>
 										<TableHead>Status</TableHead>
 									</TableRow>
 								</TableHeader>
@@ -354,7 +359,7 @@ function AuditPage() {
 											<TableRow>
 												<TableCell colSpan={5}>
 													<div className="py-8 text-center text-muted-foreground text-sm">
-														No audit exports have been generated yet.
+														Nenhuma exportação de auditoria foi gerada ainda.
 													</div>
 												</TableCell>
 											</TableRow>
@@ -374,30 +379,32 @@ function AuditPage() {
 			>
 				<DialogContent className="max-w-3xl">
 					<DialogHeader>
-						<DialogTitle>Audit event details</DialogTitle>
+						<DialogTitle>Detalhes do evento de auditoria</DialogTitle>
 						<DialogDescription>
 							{selected
 								? `${selected.action} · ${formatTimestamp(selected.createdAt)}`
-								: "Loading event details..."}
+								: "Carregando detalhes do evento..."}
 						</DialogDescription>
 					</DialogHeader>
 					{selected && (
 						<div className="max-h-[70vh] space-y-4 overflow-auto pr-1">
 							<div className="grid gap-3 rounded-lg border p-3 text-sm sm:grid-cols-2">
 								<div>
-									<p className="text-muted-foreground text-xs">Actor</p>
-									<p>{selected.actorEmail ?? "System"}</p>
+									<p className="text-muted-foreground text-xs">Ator</p>
+									<p>{selected.actorEmail ?? "Sistema"}</p>
 								</div>
 								<div>
-									<p className="text-muted-foreground text-xs">Request IP</p>
+									<p className="text-muted-foreground text-xs">
+										IP da requisição
+									</p>
 									<p>{selected.requestIp ?? "—"}</p>
 								</div>
 								<div>
-									<p className="text-muted-foreground text-xs">Target</p>
+									<p className="text-muted-foreground text-xs">Alvo</p>
 									<p>{selected.targetDisplay ?? selected.targetId ?? "—"}</p>
 								</div>
 								<div>
-									<p className="text-muted-foreground text-xs">Target type</p>
+									<p className="text-muted-foreground text-xs">Tipo do alvo</p>
 									<p>{selected.targetType}</p>
 								</div>
 								<div className="sm:col-span-2">
@@ -407,15 +414,15 @@ function AuditPage() {
 									</p>
 								</div>
 								<div className="sm:col-span-2">
-									<p className="text-muted-foreground text-xs">Reason</p>
+									<p className="text-muted-foreground text-xs">Motivo</p>
 									<p>{selected.reason ?? "—"}</p>
 								</div>
 							</div>
 
 							{[
-								["Before", selected.before],
-								["After", selected.after],
-								["Metadata", selected.metadata],
+								["Antes", selected.before],
+								["Depois", selected.after],
+								["Metadados", selected.metadata],
 							].map(([label, value]) => (
 								<div key={label as string} className="space-y-2">
 									<h3 className="font-medium text-sm">{label as string}</h3>

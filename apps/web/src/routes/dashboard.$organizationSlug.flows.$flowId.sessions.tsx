@@ -65,6 +65,17 @@ type TimelineEvent = {
 
 const activeStatuses = new Set(["waiting", "running"]);
 
+const statusLabels: Record<string, string> = {
+	waiting: "Aguardando",
+	running: "Executando",
+	completed: "Concluída",
+	expired: "Expirada",
+	failed: "Falhou",
+	success: "Sucesso",
+	error: "Erro",
+	cancelled: "Cancelada",
+};
+
 const statusVariants: Record<
 	string,
 	"default" | "secondary" | "destructive" | "outline"
@@ -124,14 +135,14 @@ function SessionTimeline({
 	if (events.length === 0) {
 		return (
 			<div className="rounded-lg border bg-background p-3 text-muted-foreground text-xs">
-				No timeline events recorded yet.
+				Nenhum evento da linha do tempo registrado ainda.
 			</div>
 		);
 	}
 
 	return (
 		<div>
-			<p className="mb-2 font-medium text-xs">Execution timeline</p>
+			<p className="mb-2 font-medium text-xs">Linha do tempo da execução</p>
 			<div className="space-y-1.5">
 				{events.map((event) => {
 					const payload = normalizePayload(event.payload);
@@ -149,7 +160,7 @@ function SessionTimeline({
 									{formatEventType(event.type)}
 								</span>
 								<span className="text-[10px] text-muted-foreground">
-									{new Date(event.createdAt).toLocaleTimeString()}
+									{new Date(event.createdAt).toLocaleTimeString("pt-BR")}
 								</span>
 							</div>
 							{event.nodeId && (
@@ -162,7 +173,7 @@ function SessionTimeline({
 							)}
 							{maskedPreview && (
 								<p className="mt-1 font-mono text-muted-foreground">
-									Reply: {maskedPreview}
+									Resposta: {maskedPreview}
 								</p>
 							)}
 						</div>
@@ -205,7 +216,7 @@ function SessionDetails({
 	return (
 		<Card className="h-full rounded-none border-0 border-l bg-card/80 py-0 ring-0">
 			<CardHeader className="border-b px-4 py-4">
-				<CardTitle className="text-sm">Session details</CardTitle>
+				<CardTitle className="text-sm">Detalhes da sessão</CardTitle>
 				<CardDescription className="font-mono text-xs">
 					{session.contactNumber}
 				</CardDescription>
@@ -215,12 +226,12 @@ function SessionDetails({
 					<div className="flex items-center justify-between rounded-lg border bg-background p-3">
 						<span className="text-muted-foreground text-xs">Status</span>
 						<Badge variant={statusVariants[session.status] ?? "outline"}>
-							{session.status}
+							{statusLabels[session.status] ?? session.status}
 						</Badge>
 					</div>
 					<div className="rounded-lg border bg-background p-3">
 						<p className="text-[10px] text-muted-foreground uppercase tracking-wide">
-							Current node
+							Bloco atual
 						</p>
 						<p className="mt-1 font-medium text-sm">{nodeLabel}</p>
 						<p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
@@ -229,29 +240,29 @@ function SessionDetails({
 					</div>
 					<div className="rounded-lg border bg-background p-3">
 						<p className="text-[10px] text-muted-foreground uppercase tracking-wide">
-							Started
+							Iniciada em
 						</p>
 						<p className="mt-1 text-xs">
-							{new Date(session.createdAt).toLocaleString()}
+							{new Date(session.createdAt).toLocaleString("pt-BR")}
 						</p>
 					</div>
 					{session.completedAt && (
 						<div className="rounded-lg border bg-background p-3">
 							<p className="text-[10px] text-muted-foreground uppercase tracking-wide">
-								Completed
+								Concluída em
 							</p>
 							<p className="mt-1 text-xs">
-								{new Date(session.completedAt).toLocaleString()}
+								{new Date(session.completedAt).toLocaleString("pt-BR")}
 							</p>
 						</div>
 					)}
 					{session.expiresAt && canCancel && (
 						<div className="rounded-lg border bg-background p-3">
 							<p className="text-[10px] text-muted-foreground uppercase tracking-wide">
-								Expires
+								Expira em
 							</p>
 							<p className="mt-1 text-xs">
-								{new Date(session.expiresAt).toLocaleString()}
+								{new Date(session.expiresAt).toLocaleString("pt-BR")}
 							</p>
 						</div>
 					)}
@@ -259,7 +270,7 @@ function SessionDetails({
 
 				{Object.keys(variables).length > 0 && (
 					<div>
-						<p className="mb-2 font-medium text-xs">Masked variables</p>
+						<p className="mb-2 font-medium text-xs">Variáveis mascaradas</p>
 						<div className="space-y-1 rounded-lg border bg-background p-3">
 							{Object.entries(variables).map(([key, value]) => (
 								<div key={key} className="flex gap-2 text-xs">
@@ -275,7 +286,9 @@ function SessionDetails({
 
 				{nodeResults.length > 0 && (
 					<div>
-						<p className="mb-2 font-medium text-xs">Node progress summary</p>
+						<p className="mb-2 font-medium text-xs">
+							Resumo do progresso dos blocos
+						</p>
 						<div className="space-y-1.5">
 							{nodeResults.map((result, index) => (
 								<div
@@ -292,7 +305,7 @@ function SessionDetails({
 											}
 											className="h-4 px-1.5 text-[9px]"
 										>
-											{result.status}
+											{statusLabels[result.status] ?? result.status}
 										</Badge>
 									</div>
 									{result.output && (
@@ -320,7 +333,7 @@ function SessionDetails({
 						disabled={isCancelling}
 					>
 						<XCircle className="size-3.5" />
-						{isCancelling ? "Cancelling..." : "Cancel session"}
+						{isCancelling ? "Cancelando..." : "Cancelar sessão"}
 					</Button>
 				)}
 			</CardContent>
@@ -351,7 +364,7 @@ function FlowSessionsPage() {
 	const cancelMut = useMutation(
 		trpc.flowSession.cancel.mutationOptions({
 			onSuccess: () => {
-				toast.success("Session cancelled");
+				toast.success("Sessão cancelada");
 				setCancelId(null);
 				setSelectedId(null);
 				refetch();
@@ -381,10 +394,13 @@ function FlowSessionsPage() {
 		<div className="flex h-full min-h-0 flex-col overflow-hidden">
 			<div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b bg-background px-4 md:px-5">
 				<div>
-					<h1 className="font-semibold text-sm">{flow.name} · Flow Sessions</h1>
+					<h1 className="font-semibold text-sm">
+						{flow.name} · Sessões do fluxo
+					</h1>
 					<p className="text-muted-foreground text-xs">
-						{activeSessions.length} active · {historySessions.length} historical
-						sessions with realtime updates.
+						{activeSessions.length} ativa
+						{activeSessions.length === 1 ? "" : "s"} · {historySessions.length}{" "}
+						no histórico sessões com atualizações em tempo real.
 					</p>
 				</div>
 				<Link
@@ -393,7 +409,7 @@ function FlowSessionsPage() {
 					className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
 				>
 					<ArrowLeft className="size-3.5" />
-					Back to Editor
+					Voltar ao editor
 				</Link>
 			</div>
 
@@ -408,7 +424,7 @@ function FlowSessionsPage() {
 								onClick={() => setTab("active")}
 							>
 								<Loader2 className="size-3.5" />
-								Active ({activeSessions.length})
+								Ativas ({activeSessions.length})
 							</Button>
 							<Button
 								variant={tab === "history" ? "default" : "outline"}
@@ -417,7 +433,7 @@ function FlowSessionsPage() {
 								onClick={() => setTab("history")}
 							>
 								<CheckCircle className="size-3.5" />
-								History ({historySessions.length})
+								Histórico ({historySessions.length})
 							</Button>
 						</div>
 					</CardHeader>
@@ -427,10 +443,10 @@ function FlowSessionsPage() {
 								<Clock className="size-10 text-muted-foreground/50" />
 								<div className="space-y-1 text-center">
 									<p className="font-medium text-sm">
-										No {tab === "active" ? "active" : "historical"} sessions
+										Nenhuma sessão {tab === "active" ? "ativa" : "no histórico"}
 									</p>
 									<p className="text-muted-foreground text-xs">
-										Sessions appear when a contact reaches this flow.
+										As sessões aparecem quando um contato chega a este fluxo.
 									</p>
 								</div>
 							</div>
@@ -438,12 +454,12 @@ function FlowSessionsPage() {
 							<Table>
 								<TableHeader>
 									<TableRow>
-										<TableHead>Contact</TableHead>
+										<TableHead>Contato</TableHead>
 										<TableHead>Status</TableHead>
-										<TableHead>Current node</TableHead>
-										<TableHead>Started</TableHead>
+										<TableHead>Bloco atual</TableHead>
+										<TableHead>Iniciada em</TableHead>
 										<TableHead>
-											{tab === "active" ? "Expires" : "Completed"}
+											{tab === "active" ? "Expira em" : "Concluída em"}
 										</TableHead>
 									</TableRow>
 								</TableHeader>
@@ -467,22 +483,26 @@ function FlowSessionsPage() {
 													{session.status === "running" && (
 														<Loader2 className="size-3 animate-spin" />
 													)}
-													{session.status}
+													{statusLabels[session.status] ?? session.status}
 												</Badge>
 											</TableCell>
 											<TableCell className="text-muted-foreground">
 												{resolveNodeLabel(session.waitingNodeId, flowNodes)}
 											</TableCell>
 											<TableCell className="text-muted-foreground">
-												{new Date(session.createdAt).toLocaleString()}
+												{new Date(session.createdAt).toLocaleString("pt-BR")}
 											</TableCell>
 											<TableCell className="text-muted-foreground">
 												{tab === "active"
 													? session.expiresAt
-														? new Date(session.expiresAt).toLocaleString()
+														? new Date(session.expiresAt).toLocaleString(
+																"pt-BR",
+															)
 														: "—"
 													: session.completedAt
-														? new Date(session.completedAt).toLocaleString()
+														? new Date(session.completedAt).toLocaleString(
+																"pt-BR",
+															)
 														: "—"}
 											</TableCell>
 										</TableRow>
@@ -507,7 +527,8 @@ function FlowSessionsPage() {
 						/>
 					) : (
 						<div className="flex h-full items-center justify-center p-6 text-center text-muted-foreground text-xs">
-							Select a session to view masked replies, variables, and timeline.
+							Selecione uma sessão para ver respostas mascaradas, variáveis e a
+							linha do tempo.
 						</div>
 					)}
 				</div>
@@ -521,21 +542,21 @@ function FlowSessionsPage() {
 			>
 				<AlertDialogContent>
 					<AlertDialogHeader>
-						<AlertDialogTitle>Cancel session?</AlertDialogTitle>
+						<AlertDialogTitle>Cancelar a sessão?</AlertDialogTitle>
 						<AlertDialogDescription>
-							This will expire the active session. The contact will no longer be
-							waiting for a reply in this flow.
+							Isso vai expirar a sessão ativa. O contato não ficará mais
+							aguardando uma resposta neste fluxo.
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter>
-						<AlertDialogCancel>Keep session</AlertDialogCancel>
+						<AlertDialogCancel>Manter a sessão</AlertDialogCancel>
 						<AlertDialogAction
 							onClick={() => {
 								if (cancelId)
 									cancelMut.mutate({ id: cancelId, tenantId: organization.id });
 							}}
 						>
-							Cancel session
+							Cancelar a sessão
 						</AlertDialogAction>
 					</AlertDialogFooter>
 				</AlertDialogContent>

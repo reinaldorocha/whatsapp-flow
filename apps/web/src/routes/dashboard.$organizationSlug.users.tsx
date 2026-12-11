@@ -94,7 +94,7 @@ type TenantMember = {
 };
 
 function getInitials(name?: string | null, email?: string | null) {
-	const value = name || email || "User";
+	const value = name || email || "Usuário";
 	return value
 		.split(" ")
 		.slice(0, 2)
@@ -112,30 +112,30 @@ function statusBadgeVariant(status: AdminUser["status"]) {
 }
 
 function actionTitle(action: UserAction | null) {
-	if (!action) return "Confirm action";
-	if (action.type === "sessions") return "Revoke user sessions?";
-	if (action.type === "suspend") return "Suspend user account?";
-	if (action.type === "reactivate") return "Reactivate user account?";
+	if (!action) return "Confirmar ação";
+	if (action.type === "sessions") return "Revogar as sessões do usuário?";
+	if (action.type === "suspend") return "Suspender a conta do usuário?";
+	if (action.type === "reactivate") return "Reativar a conta do usuário?";
 	return action.role === "admin"
-		? "Promote user to admin?"
-		: "Demote admin to member?";
+		? "Promover o usuário a administrador?"
+		: "Rebaixar o administrador a membro?";
 }
 
 function actionDescription(action: UserAction | null) {
 	if (!action) return "";
 	if (action.type === "sessions") {
-		return `This will sign ${action.name} out of all active sessions. They can sign in again if their account remains valid.`;
+		return `Isso vai desconectar ${action.name} de todas as sessões ativas. A pessoa poderá entrar de novo se a conta continuar válida.`;
 	}
 	if (action.type === "suspend") {
-		return `This will block ${action.name} from dashboard access and revoke all active sessions. A reason is required for the audit log.`;
+		return `Isso vai bloquear o acesso de ${action.name} ao painel e revogar todas as sessões ativas. Um motivo é obrigatório para o registro de auditoria.`;
 	}
 	if (action.type === "reactivate") {
-		return `${action.name} will regain access and their suspension metadata will be cleared.`;
+		return `${action.name} vai recuperar o acesso e os dados da suspensão serão apagados.`;
 	}
 	if (action.role === "admin") {
-		return `${action.name} will gain access to admin settings, enterprise audit, and user management.`;
+		return `${action.name} vai ganhar acesso às configurações de administrador, à auditoria corporativa e ao gerenciamento de usuários.`;
 	}
-	return `${action.name} will lose admin access and become a regular member.`;
+	return `${action.name} vai perder o acesso de administrador e se tornar um membro comum.`;
 }
 
 function UsersPage() {
@@ -192,10 +192,10 @@ function UsersPage() {
 				setInviteEmail("");
 				void invitesQuery.refetch();
 				if (result.emailSent) {
-					toast.success("Invite created and email sent");
+					toast.success("Convite criado e e-mail enviado");
 				} else {
 					toast.warning(
-						result.emailError ?? "Invite created; email was not sent",
+						result.emailError ?? "Convite criado; o e-mail não foi enviado",
 					);
 				}
 			},
@@ -205,7 +205,7 @@ function UsersPage() {
 	const revokeInvite = useMutation(
 		trpc.user.revokeInvite.mutationOptions({
 			onSuccess: () => {
-				toast.success("Invite revoked");
+				toast.success("Convite revogado");
 				void invitesQuery.refetch();
 			},
 			onError: (error) => toast.error(error.message),
@@ -218,10 +218,11 @@ function UsersPage() {
 				setTenantInviteEmail("");
 				void tenantInvitesQuery.refetch();
 				if (result.emailSent) {
-					toast.success("Tenant invite created and email sent");
+					toast.success("Convite da organização criado e e-mail enviado");
 				} else {
 					toast.warning(
-						result.emailError ?? "Tenant invite created; email was not sent",
+						result.emailError ??
+							"Convite da organização criado; o e-mail não foi enviado",
 					);
 				}
 			},
@@ -231,12 +232,12 @@ function UsersPage() {
 	const revokeTenantInvite = useMutation(
 		trpc.tenant.revokeInvite.mutationOptions({
 			onSuccess: () => {
-				toast.success("Tenant invite revoked");
+				toast.success("Convite da organização revogado");
 				void tenantInvitesQuery.refetch();
 			},
 			onError: (error) => {
 				if (error.data?.code === "NOT_FOUND") {
-					toast.info("This tenant invite has already been revoked.");
+					toast.info("Este convite da organização já foi revogado.");
 					void tenantInvitesQuery.refetch();
 					return;
 				}
@@ -247,13 +248,13 @@ function UsersPage() {
 	const removeTenantMember = useMutation(
 		trpc.tenant.removeMember.mutationOptions({
 			onSuccess: () => {
-				toast.success("Tenant member removed");
+				toast.success("Membro da organização removido");
 				setMemberToRemove(null);
 				void tenantMembersQuery.refetch();
 			},
 			onError: (error) => {
 				if (error.data?.code === "NOT_FOUND") {
-					toast.info("This user is no longer a tenant member.");
+					toast.info("Este usuário não é mais membro da organização.");
 					setMemberToRemove(null);
 					void tenantMembersQuery.refetch();
 					return;
@@ -265,7 +266,7 @@ function UsersPage() {
 	const updateRole = useMutation(
 		trpc.user.updateRole.mutationOptions({
 			onSuccess: () => {
-				toast.success("User role updated");
+				toast.success("Papel do usuário atualizado");
 				setPendingAction(null);
 				usersQuery.refetch();
 			},
@@ -277,8 +278,8 @@ function UsersPage() {
 			onSuccess: (result) => {
 				toast.success(
 					result.revoked > 0
-						? `Revoked ${result.revoked} session${result.revoked === 1 ? "" : "s"}`
-						: "No active sessions to revoke",
+						? `${result.revoked} sessão${result.revoked === 1 ? "" : "ões"} revogada${result.revoked === 1 ? "" : "s"}`
+						: "Nenhuma sessão ativa para revogar",
 				);
 				setPendingAction(null);
 				usersQuery.refetch();
@@ -290,7 +291,7 @@ function UsersPage() {
 		trpc.user.suspend.mutationOptions({
 			onSuccess: (result) => {
 				toast.success(
-					`User suspended${result.revoked > 0 ? ` and ${result.revoked} session${result.revoked === 1 ? "" : "s"} revoked` : ""}`,
+					`Usuário suspenso${result.revoked > 0 ? ` e ${result.revoked} sessão${result.revoked === 1 ? "" : "ões"} revogada${result.revoked === 1 ? "" : "s"}` : ""}`,
 				);
 				setPendingAction(null);
 				setReason("");
@@ -302,7 +303,7 @@ function UsersPage() {
 	const reactivateUser = useMutation(
 		trpc.user.reactivate.mutationOptions({
 			onSuccess: () => {
-				toast.success("User reactivated");
+				toast.success("Usuário reativado");
 				setPendingAction(null);
 				setReason("");
 				usersQuery.refetch();
@@ -351,7 +352,7 @@ function UsersPage() {
 	const copyInviteLink = async () => {
 		if (!inviteLink) return;
 		await navigator.clipboard.writeText(inviteLink);
-		toast.success("Invite link copied");
+		toast.success("Link do convite copiado");
 	};
 
 	const createTenantInviteLink = () => {
@@ -365,7 +366,7 @@ function UsersPage() {
 	const copyTenantInviteLink = async () => {
 		if (!tenantInviteLink) return;
 		await navigator.clipboard.writeText(tenantInviteLink);
-		toast.success("Tenant invite link copied");
+		toast.success("Link do convite da organização copiado");
 	};
 
 	const openAction = (action: UserAction) => {
@@ -402,10 +403,10 @@ function UsersPage() {
 	if (usersQuery.error) {
 		return (
 			<div className="space-y-2">
-				<h2 className="font-semibold text-xl">Users unavailable</h2>
+				<h2 className="font-semibold text-xl">Usuários indisponíveis</h2>
 				<p className="text-muted-foreground text-sm">
 					{usersQuery.error.message === "Admin access required"
-						? "You do not have access to user management."
+						? "Você não tem acesso ao gerenciamento de usuários."
 						: usersQuery.error.message}
 				</p>
 			</div>
@@ -418,11 +419,11 @@ function UsersPage() {
 				<div className="space-y-1">
 					<h2 className="flex items-center gap-2 font-semibold text-2xl tracking-tight">
 						<UsersRound className="size-6 text-primary" />
-						Users
+						Usuários
 					</h2>
 					<p className="text-muted-foreground text-sm">
-						Manage dashboard users, administrator access, suspensions, and
-						active sessions.
+						Gerencie os usuários do painel, o acesso de administrador,
+						suspensões e sessões ativas.
 					</p>
 				</div>
 			</div>
@@ -432,18 +433,18 @@ function UsersPage() {
 					<CardHeader>
 						<CardTitle className="flex items-center gap-2">
 							<UserPlus className="size-5" />
-							Invite user
+							Convidar usuário
 						</CardTitle>
 						<CardDescription>
-							Generate a one-time invite link and assign the user's initial
-							role.
+							Gere um link de convite de uso único e atribua o papel inicial do
+							usuário.
 						</CardDescription>
 					</CardHeader>
 					<CardContent className="space-y-4">
 						<div className="grid gap-3 lg:grid-cols-[1fr_240px_auto]">
 							<Input
 								type="email"
-								placeholder="teammate@example.com"
+								placeholder="colega@exemplo.com"
 								value={inviteEmail}
 								onChange={(event) => setInviteEmail(event.target.value)}
 							/>
@@ -462,7 +463,7 @@ function UsersPage() {
 								disabled={inviteDisabled}
 								onClick={createInviteLink}
 							>
-								{createInvite.isPending ? "Creating..." : "Create invite"}
+								{createInvite.isPending ? "Criando..." : "Criar convite"}
 							</Button>
 						</div>
 
@@ -475,7 +476,7 @@ function UsersPage() {
 									onClick={copyInviteLink}
 								>
 									<Copy className="size-4" />
-									Copy
+									Copiar
 								</Button>
 							</div>
 						)}
@@ -485,12 +486,12 @@ function UsersPage() {
 								<Table>
 									<TableHeader>
 										<TableRow>
-											<TableHead>Email</TableHead>
-											<TableHead>Role</TableHead>
+											<TableHead>E-mail</TableHead>
+											<TableHead>Papel</TableHead>
 											<TableHead>Status</TableHead>
-											<TableHead>Email delivery</TableHead>
-											<TableHead>Expires</TableHead>
-											<TableHead className="text-right">Actions</TableHead>
+											<TableHead>Entrega do e-mail</TableHead>
+											<TableHead>Expira em</TableHead>
+											<TableHead className="text-right">Ações</TableHead>
 										</TableRow>
 									</TableHeader>
 									<TableBody>
@@ -499,19 +500,31 @@ function UsersPage() {
 												<TableCell>{invite.email}</TableCell>
 												<TableCell>{invite.roleName}</TableCell>
 												<TableCell>
-													<Badge variant="outline">{invite.status}</Badge>
+													<Badge variant="outline">
+														{invite.status === "pending"
+															? "Pendente"
+															: invite.status === "accepted"
+																? "Aceito"
+																: invite.status === "revoked"
+																	? "Revogado"
+																	: invite.status === "expired"
+																		? "Expirado"
+																		: invite.status}
+													</Badge>
 												</TableCell>
 												<TableCell>
 													{invite.emailSentAt ? (
-														<Badge variant="secondary">Sent</Badge>
+														<Badge variant="secondary">Enviado</Badge>
 													) : invite.emailError ? (
-														<Badge variant="destructive">Failed</Badge>
+														<Badge variant="destructive">Falhou</Badge>
 													) : (
-														<Badge variant="outline">Not sent</Badge>
+														<Badge variant="outline">Não enviado</Badge>
 													)}
 												</TableCell>
 												<TableCell className="text-muted-foreground text-sm">
-													{new Date(invite.expiresAt).toLocaleDateString()}
+													{new Date(invite.expiresAt).toLocaleDateString(
+														"pt-BR",
+													)}
 												</TableCell>
 												<TableCell className="text-right">
 													<Button
@@ -526,7 +539,7 @@ function UsersPage() {
 															revokeInvite.mutate({ inviteId: invite.id })
 														}
 													>
-														Revoke
+														Revogar
 													</Button>
 												</TableCell>
 											</TableRow>
@@ -544,18 +557,19 @@ function UsersPage() {
 					<CardHeader>
 						<CardTitle className="flex items-center gap-2">
 							<UsersRound className="size-5" />
-							Tenant members
+							Membros da organização
 						</CardTitle>
 						<CardDescription>
-							Invite collaborators and manage membership for your personal
-							workspace. Only tenant owners can make these changes.
+							Convide colaboradores e gerencie os membros do seu espaço de
+							trabalho pessoal. Somente os donos da organização podem fazer
+							essas alterações.
 						</CardDescription>
 					</CardHeader>
 					<CardContent className="space-y-4">
 						<div className="grid gap-3 sm:grid-cols-[1fr_auto]">
 							<Input
 								type="email"
-								placeholder="teammate@example.com"
+								placeholder="colega@exemplo.com"
 								value={tenantInviteEmail}
 								onChange={(event) => setTenantInviteEmail(event.target.value)}
 							/>
@@ -564,7 +578,9 @@ function UsersPage() {
 								disabled={tenantInviteDisabled}
 								onClick={createTenantInviteLink}
 							>
-								{createTenantInvite.isPending ? "Creating..." : "Invite member"}
+								{createTenantInvite.isPending
+									? "Criando..."
+									: "Convidar membro"}
 							</Button>
 						</div>
 
@@ -579,7 +595,7 @@ function UsersPage() {
 									onClick={copyTenantInviteLink}
 								>
 									<Copy className="size-4" />
-									Copy
+									Copiar
 								</Button>
 							</div>
 						)}
@@ -588,10 +604,10 @@ function UsersPage() {
 							<Table>
 								<TableHeader>
 									<TableRow>
-										<TableHead>Member</TableHead>
-										<TableHead>Role</TableHead>
-										<TableHead>Joined</TableHead>
-										<TableHead className="text-right">Actions</TableHead>
+										<TableHead>Membro</TableHead>
+										<TableHead>Papel</TableHead>
+										<TableHead>Entrou em</TableHead>
+										<TableHead className="text-right">Ações</TableHead>
 									</TableRow>
 								</TableHeader>
 								<TableBody>
@@ -606,10 +622,10 @@ function UsersPage() {
 													</Avatar>
 													<div className="min-w-0">
 														<p className="truncate font-medium">
-															{member.name || "Unnamed user"}
+															{member.name || "Usuário sem nome"}
 															{member.id === session?.user.id && (
 																<span className="ml-2 text-muted-foreground text-xs">
-																	You
+																	Você
 																</span>
 															)}
 														</p>
@@ -625,11 +641,11 @@ function UsersPage() {
 														member.role === "owner" ? "default" : "secondary"
 													}
 												>
-													{member.role}
+													{member.role === "owner" ? "Dono" : "Membro"}
 												</Badge>
 											</TableCell>
 											<TableCell className="text-muted-foreground text-sm">
-												{new Date(member.createdAt).toLocaleDateString()}
+												{new Date(member.createdAt).toLocaleDateString("pt-BR")}
 											</TableCell>
 											<TableCell className="text-right">
 												<Button
@@ -643,7 +659,7 @@ function UsersPage() {
 													onClick={() => setMemberToRemove(member)}
 												>
 													<Trash2 className="size-4" />
-													Remove
+													Remover
 												</Button>
 											</TableCell>
 										</TableRow>
@@ -654,15 +670,15 @@ function UsersPage() {
 
 						{pendingTenantInvites.length > 0 && (
 							<div className="space-y-2">
-								<p className="font-medium text-sm">Pending invitations</p>
+								<p className="font-medium text-sm">Convites pendentes</p>
 								<div className="rounded-lg border">
 									<Table>
 										<TableHeader>
 											<TableRow>
-												<TableHead>Email</TableHead>
-												<TableHead>Sent</TableHead>
-												<TableHead>Expires</TableHead>
-												<TableHead className="text-right">Actions</TableHead>
+												<TableHead>E-mail</TableHead>
+												<TableHead>Envio</TableHead>
+												<TableHead>Expira em</TableHead>
+												<TableHead className="text-right">Ações</TableHead>
 											</TableRow>
 										</TableHeader>
 										<TableBody>
@@ -671,15 +687,17 @@ function UsersPage() {
 													<TableCell>{invite.email}</TableCell>
 													<TableCell>
 														{invite.emailSentAt ? (
-															<Badge variant="secondary">Sent</Badge>
+															<Badge variant="secondary">Enviado</Badge>
 														) : invite.emailError ? (
-															<Badge variant="destructive">Failed</Badge>
+															<Badge variant="destructive">Falhou</Badge>
 														) : (
-															<Badge variant="outline">Not sent</Badge>
+															<Badge variant="outline">Não enviado</Badge>
 														)}
 													</TableCell>
 													<TableCell className="text-muted-foreground text-sm">
-														{new Date(invite.expiresAt).toLocaleDateString()}
+														{new Date(invite.expiresAt).toLocaleDateString(
+															"pt-BR",
+														)}
 													</TableCell>
 													<TableCell className="text-right">
 														<Button
@@ -695,7 +713,7 @@ function UsersPage() {
 																});
 															}}
 														>
-															Revoke
+															Revogar
 														</Button>
 													</TableCell>
 												</TableRow>
@@ -713,18 +731,18 @@ function UsersPage() {
 				<CardHeader>
 					<CardTitle className="flex items-center gap-2">
 						<UserCog className="size-5" />
-						User management
+						Gerenciamento de usuários
 					</CardTitle>
 					<CardDescription>
-						Role and suspension changes are audit logged. Destructive account
-						deletion is intentionally not available here.
+						As mudanças de papel e suspensão são registradas na auditoria. A
+						exclusão destrutiva de contas não está disponível aqui de propósito.
 					</CardDescription>
 				</CardHeader>
 				<CardContent className="space-y-4">
 					<div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
 						<Input
 							className="lg:max-w-sm"
-							placeholder="Search by name or email"
+							placeholder="Buscar por nome ou e-mail"
 							value={query}
 							onChange={(event) => setQuery(event.target.value)}
 						/>
@@ -733,9 +751,13 @@ function UsersPage() {
 								value={role}
 								onChange={(event) => setRole(event.target.value as RoleFilter)}
 							>
-								<NativeSelectOption value="all">All roles</NativeSelectOption>
-								<NativeSelectOption value="admin">Admins</NativeSelectOption>
-								<NativeSelectOption value="member">Members</NativeSelectOption>
+								<NativeSelectOption value="all">
+									Todos os papéis
+								</NativeSelectOption>
+								<NativeSelectOption value="admin">
+									Administradores
+								</NativeSelectOption>
+								<NativeSelectOption value="member">Membros</NativeSelectOption>
 							</NativeSelect>
 							<NativeSelect
 								value={status}
@@ -744,11 +766,11 @@ function UsersPage() {
 								}
 							>
 								<NativeSelectOption value="all">
-									All statuses
+									Todos os status
 								</NativeSelectOption>
-								<NativeSelectOption value="active">Active</NativeSelectOption>
+								<NativeSelectOption value="active">Ativos</NativeSelectOption>
 								<NativeSelectOption value="suspended">
-									Suspended
+									Suspensos
 								</NativeSelectOption>
 							</NativeSelect>
 						</div>
@@ -765,14 +787,14 @@ function UsersPage() {
 							<Table>
 								<TableHeader>
 									<TableRow>
-										<TableHead>User</TableHead>
-										<TableHead>Role</TableHead>
+										<TableHead>Usuário</TableHead>
+										<TableHead>Papel</TableHead>
 										<TableHead>Status</TableHead>
-										<TableHead>Email</TableHead>
-										<TableHead>Sessions</TableHead>
-										<TableHead>Accounts</TableHead>
-										<TableHead>Created</TableHead>
-										<TableHead className="text-right">Actions</TableHead>
+										<TableHead>E-mail</TableHead>
+										<TableHead>Sessões</TableHead>
+										<TableHead>Contas</TableHead>
+										<TableHead>Criado em</TableHead>
+										<TableHead className="text-right">Ações</TableHead>
 									</TableRow>
 								</TableHeader>
 								<TableBody>
@@ -787,10 +809,10 @@ function UsersPage() {
 													</Avatar>
 													<div className="min-w-0">
 														<p className="truncate font-medium">
-															{user.name || "Unnamed user"}
+															{user.name || "Usuário sem nome"}
 															{user.isCurrentUser && (
 																<span className="ml-2 text-muted-foreground text-xs">
-																	You
+																	Você
 																</span>
 															)}
 														</p>
@@ -802,33 +824,35 @@ function UsersPage() {
 											</TableCell>
 											<TableCell>
 												<Badge variant={roleBadgeVariant(user.role)}>
-													{user.role}
+													{user.role === "admin" ? "Administrador" : "Membro"}
 												</Badge>
 											</TableCell>
 											<TableCell>
 												<div className="space-y-1">
 													<Badge variant={statusBadgeVariant(user.status)}>
-														{user.status}
+														{user.status === "active" ? "Ativo" : "Suspenso"}
 													</Badge>
 													{user.suspendedAt && (
 														<p className="text-muted-foreground text-xs">
-															Since{" "}
-															{new Date(user.suspendedAt).toLocaleDateString()}
+															Desde{" "}
+															{new Date(user.suspendedAt).toLocaleDateString(
+																"pt-BR",
+															)}
 														</p>
 													)}
 												</div>
 											</TableCell>
 											<TableCell>
 												{user.emailVerified ? (
-													<Badge variant="secondary">Verified</Badge>
+													<Badge variant="secondary">Verificado</Badge>
 												) : (
-													<Badge variant="outline">Unverified</Badge>
+													<Badge variant="outline">Não verificado</Badge>
 												)}
 											</TableCell>
 											<TableCell>{user.sessionCount}</TableCell>
 											<TableCell>{user.accountCount}</TableCell>
 											<TableCell className="text-muted-foreground text-sm">
-												{new Date(user.createdAt).toLocaleDateString()}
+												{new Date(user.createdAt).toLocaleDateString("pt-BR")}
 											</TableCell>
 											<TableCell className="text-right">
 												<DropdownMenu>
@@ -856,7 +880,7 @@ function UsersPage() {
 																	})
 																}
 															>
-																Demote to member
+																Rebaixar a membro
 															</DropdownMenuItem>
 														) : (
 															<DropdownMenuItem
@@ -869,7 +893,7 @@ function UsersPage() {
 																	})
 																}
 															>
-																Promote to admin
+																Promover a administrador
 															</DropdownMenuItem>
 														)}
 														<DropdownMenuItem
@@ -882,7 +906,7 @@ function UsersPage() {
 																})
 															}
 														>
-															Revoke sessions
+															Revogar sessões
 														</DropdownMenuItem>
 														{user.status === "suspended" ? (
 															<DropdownMenuItem
@@ -894,7 +918,7 @@ function UsersPage() {
 																	})
 																}
 															>
-																Reactivate
+																Reativar
 															</DropdownMenuItem>
 														) : (
 															<DropdownMenuItem
@@ -907,7 +931,7 @@ function UsersPage() {
 																	})
 																}
 															>
-																Suspend
+																Suspender
 															</DropdownMenuItem>
 														)}
 													</DropdownMenuContent>
@@ -919,7 +943,7 @@ function UsersPage() {
 										<TableRow>
 											<TableCell colSpan={8}>
 												<div className="py-8 text-center text-muted-foreground text-sm">
-													No users match the current filters.
+													Nenhum usuário corresponde aos filtros atuais.
 												</div>
 											</TableCell>
 										</TableRow>
@@ -930,8 +954,8 @@ function UsersPage() {
 					)}
 
 					<div className="flex items-center justify-between text-muted-foreground text-xs">
-						<span>{usersQuery.data?.total ?? 0} total users</span>
-						<span>Showing up to 50 users</span>
+						<span>{usersQuery.data?.total ?? 0} usuários no total</span>
+						<span>Mostrando até 50 usuários</span>
 					</div>
 				</CardContent>
 			</Card>
@@ -940,25 +964,26 @@ function UsersPage() {
 				<CardHeader>
 					<CardTitle className="flex items-center gap-2">
 						<ShieldCheck className="size-5" />
-						Production safety notes
+						Notas de segurança de produção
 					</CardTitle>
 					<CardDescription>
-						User management now favors reversible controls with audit evidence.
+						O gerenciamento de usuários prioriza controles reversíveis com
+						evidências de auditoria.
 					</CardDescription>
 				</CardHeader>
 				<CardContent>
 					<ul className="list-disc space-y-2 pl-5 text-muted-foreground text-sm">
 						<li>
-							User deletion is disabled because auth and product data may
-							cascade.
+							A exclusão de usuários está desativada porque dados de
+							autenticação e do produto podem ser apagados em cascata.
 						</li>
 						<li>
-							Suspension revokes sessions and blocks protected tRPC plus
-							authenticated server routes.
+							A suspensão revoga as sessões e bloqueia as rotas protegidas do
+							tRPC e as rotas autenticadas do servidor.
 						</li>
 						<li>
-							Role changes, session revocations, suspensions, and reactivations
-							are written to the immutable audit log.
+							Mudanças de papel, revogações de sessão, suspensões e reativações
+							são gravadas no registro de auditoria imutável.
 						</li>
 					</ul>
 				</CardContent>
@@ -974,16 +999,18 @@ function UsersPage() {
 			>
 				<AlertDialogContent>
 					<AlertDialogHeader>
-						<AlertDialogTitle>Remove tenant member?</AlertDialogTitle>
+						<AlertDialogTitle>
+							Remover o membro da organização?
+						</AlertDialogTitle>
 						<AlertDialogDescription>
 							{memberToRemove
-								? `${memberToRemove.name || memberToRemove.email} will lose access to this tenant's shared resources.`
-								: "This member will lose access to this tenant's shared resources."}
+								? `${memberToRemove.name || memberToRemove.email} vai perder o acesso aos recursos compartilhados desta organização.`
+								: "Este membro vai perder o acesso aos recursos compartilhados desta organização."}
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter>
 						<AlertDialogCancel disabled={removeTenantMember.isPending}>
-							Cancel
+							Cancelar
 						</AlertDialogCancel>
 						<AlertDialogAction
 							disabled={
@@ -997,7 +1024,7 @@ function UsersPage() {
 								});
 							}}
 						>
-							{removeTenantMember.isPending ? "Removing..." : "Remove"}
+							{removeTenantMember.isPending ? "Removendo..." : "Remover"}
 						</AlertDialogAction>
 					</AlertDialogFooter>
 				</AlertDialogContent>
@@ -1024,8 +1051,8 @@ function UsersPage() {
 						<Textarea
 							placeholder={
 								pendingAction.type === "suspend"
-									? "Reason for suspension"
-									: "Optional reason for reactivation"
+									? "Motivo da suspensão"
+									: "Motivo opcional da reativação"
 							}
 							value={reason}
 							onChange={(event) => setReason(event.target.value)}
@@ -1034,13 +1061,13 @@ function UsersPage() {
 					)}
 					<AlertDialogFooter>
 						<AlertDialogCancel disabled={actionPending}>
-							Cancel
+							Cancelar
 						</AlertDialogCancel>
 						<AlertDialogAction
 							disabled={confirmDisabled}
 							onClick={confirmAction}
 						>
-							{actionPending ? "Working..." : "Confirm"}
+							{actionPending ? "Processando..." : "Confirmar"}
 						</AlertDialogAction>
 					</AlertDialogFooter>
 				</AlertDialogContent>

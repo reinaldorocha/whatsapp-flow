@@ -54,7 +54,7 @@ export function toMetaConfigPayload(form: MetaConfigFormState) {
 }
 
 function formatMetaTokenDate(value?: string | null) {
-	return value ? new Date(value).toLocaleString() : "—";
+	return value ? new Date(value).toLocaleString("pt-BR") : "—";
 }
 
 function MetaTokenInfo({
@@ -94,14 +94,13 @@ export function MetaConfigFields({
 	return (
 		<div className="space-y-4 rounded-lg border bg-muted/30 p-3">
 			<div className="space-y-1 text-xs">
-				<p className="font-medium">Webhook callback URL</p>
+				<p className="font-medium">URL de callback do webhook</p>
 				<p className="break-all font-mono text-muted-foreground">
 					{webhookUrl}
 				</p>
 				<p className="text-muted-foreground">
-					Use the server{" "}
-					<span className="font-mono">META_WEBHOOK_VERIFY_TOKEN</span> as the
-					Meta verify token.
+					Use o <span className="font-mono">META_WEBHOOK_VERIFY_TOKEN</span> do
+					servidor como token de verificação da Meta.
 				</p>
 			</div>
 
@@ -109,29 +108,33 @@ export function MetaConfigFields({
 				<div className="space-y-2 text-xs">
 					<div className="flex flex-wrap gap-2">
 						<Badge variant={hasAccessToken ? "secondary" : "destructive"}>
-							{hasAccessToken ? "Access token saved" : "Access token missing"}
+							{hasAccessToken
+								? "Token de acesso salvo"
+								: "Token de acesso faltando"}
 						</Badge>
 						<Badge variant={hasAppSecret ? "secondary" : "outline"}>
-							{hasAppSecret ? "App secret saved" : "Using server app secret"}
+							{hasAppSecret
+								? "Segredo do app salvo"
+								: "Usando o segredo do app do servidor"}
 						</Badge>
 					</div>
 					{tokenMetadata && (
 						<div className="grid gap-1 rounded-md border bg-background p-2 text-[10px] md:grid-cols-2">
 							<MetaTokenInfo
-								label="Token source"
+								label="Origem do token"
 								value={tokenMetadata.source}
 							/>
-							<MetaTokenInfo label="Token type" value={tokenMetadata.type} />
+							<MetaTokenInfo label="Tipo do token" value={tokenMetadata.type} />
 							<MetaTokenInfo
-								label="Received"
+								label="Recebido em"
 								value={formatMetaTokenDate(tokenMetadata.receivedAt)}
 							/>
 							<MetaTokenInfo
-								label="Expires"
+								label="Expira em"
 								value={formatMetaTokenDate(tokenMetadata.expiresAt)}
 							/>
 							<MetaTokenInfo
-								label="Last validated"
+								label="Última validação"
 								value={formatMetaTokenDate(tokenMetadata.lastValidatedAt)}
 							/>
 						</div>
@@ -141,7 +144,7 @@ export function MetaConfigFields({
 
 			<div className="grid gap-3 md:grid-cols-2">
 				<div className="space-y-2">
-					<Label htmlFor="meta-phone-number-id">Phone Number ID</Label>
+					<Label htmlFor="meta-phone-number-id">ID do número de telefone</Label>
 					<Input
 						id="meta-phone-number-id"
 						value={form.phoneNumberId}
@@ -157,7 +160,9 @@ export function MetaConfigFields({
 					/>
 				</div>
 				<div className="space-y-2">
-					<Label htmlFor="meta-display-phone-number">Display phone</Label>
+					<Label htmlFor="meta-display-phone-number">
+						Telefone de exibição
+					</Label>
 					<Input
 						id="meta-display-phone-number"
 						value={form.displayPhoneNumber}
@@ -165,7 +170,7 @@ export function MetaConfigFields({
 					/>
 				</div>
 				<div className="space-y-2">
-					<Label htmlFor="meta-graph-api-version">Graph API version</Label>
+					<Label htmlFor="meta-graph-api-version">Versão da Graph API</Label>
 					<Input
 						id="meta-graph-api-version"
 						value={form.graphApiVersion}
@@ -175,31 +180,35 @@ export function MetaConfigFields({
 			</div>
 
 			<div className="space-y-2">
-				<Label htmlFor="meta-access-token">Access token</Label>
+				<Label htmlFor="meta-access-token">Token de acesso</Label>
 				<Input
 					id="meta-access-token"
 					type="password"
 					placeholder={
-						mode === "edit" ? "Leave blank to keep existing token" : undefined
+						mode === "edit"
+							? "Deixe em branco para manter o token atual"
+							: undefined
 					}
 					value={form.accessToken}
 					onChange={(e) => update({ accessToken: e.target.value })}
 				/>
 			</div>
 			<div className="space-y-2">
-				<Label htmlFor="meta-app-secret">App secret</Label>
+				<Label htmlFor="meta-app-secret">Segredo do app</Label>
 				<Input
 					id="meta-app-secret"
 					type="password"
 					placeholder={
-						mode === "edit" ? "Leave blank to keep existing secret" : undefined
+						mode === "edit"
+							? "Deixe em branco para manter o segredo atual"
+							: undefined
 					}
 					value={form.appSecret}
 					onChange={(e) => update({ appSecret: e.target.value })}
 				/>
 				<p className="text-muted-foreground text-xs">
-					Leave blank only when the server has a global Meta app secret or an
-					existing secret is already saved.
+					Deixe em branco apenas quando o servidor tiver um segredo global do
+					app da Meta ou um segredo já estiver salvo.
 				</p>
 			</div>
 		</div>
@@ -230,7 +239,7 @@ export function MetaDeviceConfigDialog({
 	const configure = useMutation(
 		trpc.device.configureMeta.mutationOptions({
 			onSuccess: () => {
-				toast.success("Meta configuration updated");
+				toast.success("Configuração da Meta atualizada");
 				onSaved();
 				onOpenChange(false);
 			},
@@ -266,10 +275,10 @@ export function MetaDeviceConfigDialog({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="sm:max-w-2xl">
 				<DialogHeader>
-					<DialogTitle>Configure Meta Cloud API</DialogTitle>
+					<DialogTitle>Configurar a API da Meta Cloud</DialogTitle>
 					<DialogDescription>
-						Update the safe Meta connection fields. Secret fields stay blank
-						unless you want to rotate them.
+						Atualize os campos seguros da conexão com a Meta. Os campos secretos
+						ficam em branco a menos que você queira trocá-los.
 					</DialogDescription>
 				</DialogHeader>
 
@@ -284,7 +293,7 @@ export function MetaDeviceConfigDialog({
 
 				<DialogFooter>
 					<Button variant="outline" onClick={() => onOpenChange(false)}>
-						Cancel
+						Cancelar
 					</Button>
 					<Button
 						disabled={!canSubmit || configure.isPending || config.isLoading}
@@ -297,7 +306,7 @@ export function MetaDeviceConfigDialog({
 							});
 						}}
 					>
-						{configure.isPending ? "Saving..." : "Save"}
+						{configure.isPending ? "Salvando..." : "Salvar"}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

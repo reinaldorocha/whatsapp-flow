@@ -162,6 +162,15 @@ function getTriggerPayload(nodes: Node[]) {
 					keywords: parseTriggerKeywords(data),
 					matchType: data.matchType ?? "contains",
 					postId: data.postId?.trim() ? data.postId.trim() : null,
+					postIds: [
+						...new Set(
+							[
+								...(data.postIds ?? []),
+								...(data.postId?.trim() ? [data.postId.trim()] : []),
+							].filter(Boolean),
+						),
+					],
+					tagNames: data.tagNames ?? [],
 				},
 			};
 		default:
@@ -863,7 +872,7 @@ function FlowEditor() {
 								{flow.name}
 								{isDirty && (
 									<span className="ml-1 text-[10px] text-muted-foreground">
-										(unsaved)
+										(não salvo)
 									</span>
 								)}
 							</h1>
@@ -1156,6 +1165,7 @@ function FlowEditor() {
 						<NodeConfigPanel
 							node={selectedNode}
 							flowId={flowId}
+							deviceId={flow.deviceId}
 							canRotateWebhookToken={flow.accessCapability === "owner"}
 							allNodes={nodes}
 							edges={edges}
@@ -1168,6 +1178,18 @@ function FlowEditor() {
 		</div>
 	);
 }
+
+const DEVICE_PROVIDER_LABELS: Record<string, string> = {
+	baileys: "WhatsApp (Baileys)",
+	meta_cloud: "WhatsApp (Meta Cloud)",
+	instagram: "Instagram",
+};
+const DEVICE_STATUS_LABELS: Record<string, string> = {
+	connected: "conectado",
+	connecting: "conectando",
+	disconnected: "desconectado",
+	banned: "banido",
+};
 
 function DeployDialog({
 	flowId,
@@ -1242,7 +1264,8 @@ function DeployDialog({
 									<span className="flex flex-col items-start gap-0.5">
 										<span className="font-medium">{d.name}</span>
 										<span className="text-[10px] text-muted-foreground">
-											{d.provider} · {d.status}
+											{DEVICE_PROVIDER_LABELS[d.provider] ?? d.provider} ·{" "}
+											{DEVICE_STATUS_LABELS[d.status] ?? d.status}
 										</span>
 									</span>
 								</Button>

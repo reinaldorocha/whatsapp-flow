@@ -134,7 +134,7 @@ const navItems = [
 ] as const;
 
 function getInitials(name?: string | null, email?: string | null) {
-	const value = name || email || "User";
+	const value = name || email || "Usuário";
 	return value
 		.split(" ")
 		.slice(0, 2)
@@ -174,7 +174,10 @@ function Brand() {
 	);
 	const branding = publicSettings?.branding;
 	const appName = branding?.appName ?? "WhatsApp Flow";
-	const appTagline = branding?.appTagline ?? "Automation builder";
+	const appTagline =
+		branding?.appTagline && branding.appTagline !== "Automation builder"
+			? branding.appTagline
+			: "Editor de automações";
 
 	return (
 		<SidebarMenu>
@@ -252,7 +255,7 @@ function SidebarAccountFooter() {
 		trpc.settings.public.queryOptions(),
 	);
 	const supportEmail = publicSettings?.branding.supportEmail;
-	const userName = session?.user.name || "Account";
+	const userName = session?.user.name || "Conta";
 	const userEmail = session?.user.email;
 	const initials = getInitials(session?.user.name, session?.user.email);
 
@@ -279,7 +282,7 @@ function SidebarAccountFooter() {
 					className="flex items-center gap-2 rounded-md px-2 py-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 				>
 					<UserCircle className="size-3.5" />
-					Account details
+					Detalhes da conta
 				</Link>
 				{supportEmail && (
 					<a
@@ -287,7 +290,7 @@ function SidebarAccountFooter() {
 						className="flex items-center gap-2 rounded-md px-2 py-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 					>
 						<Mail className="size-3.5" />
-						Contact support
+						Falar com o suporte
 					</a>
 				)}
 			</div>
@@ -316,10 +319,10 @@ export function DashboardSidebar({ className }: { className?: string }) {
 										/>
 									}
 									variant="outline"
-									tooltip="New Flow"
+									tooltip="Novo fluxo"
 								>
 									<Plus />
-									<span>New Flow</span>
+									<span>Novo fluxo</span>
 								</SidebarMenuButton>
 							</SidebarMenuItem>
 						</SidebarMenu>
@@ -327,7 +330,7 @@ export function DashboardSidebar({ className }: { className?: string }) {
 				</SidebarGroup>
 
 				<SidebarGroup>
-					<SidebarGroupLabel>Workspace</SidebarGroupLabel>
+					<SidebarGroupLabel>Espaço de trabalho</SidebarGroupLabel>
 					<SidebarGroupContent>
 						<SidebarNav />
 					</SidebarGroupContent>

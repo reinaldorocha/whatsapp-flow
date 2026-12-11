@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { decryptSecret, encryptSecret } from "@whatsapp-flow/auth/crypto";
 import type { createDb } from "@whatsapp-flow/db";
-import { contact, contactTag } from "@whatsapp-flow/db/schema/contact";
+import { contact, contactTag, tag } from "@whatsapp-flow/db/schema/contact";
 import { device, flow } from "@whatsapp-flow/db/schema/device";
 import {
 	instagramAccount,
@@ -75,6 +75,11 @@ export interface InstagramStore {
 		optOut: boolean;
 	}): Promise<void>;
 	listActiveInstagramFlows(deviceId: string): Promise<FlowRow[]>;
+	/** Nomes das tags do contato IG (filtro "gatilho por tag"). */
+	listContactTagNames(input: {
+		deviceId: string;
+		igsid: string;
+	}): Promise<string[]>;
 	saveConnectedAccount(input: {
 		tenantId: string;
 		userId: string;
@@ -390,10 +395,36 @@ export async function processInstagramEvent(input: {
 	}
 
 	const flows = await input.store.listActiveInstagramFlows(account.deviceId);
-	const matched = flows.filter((flowRow) => {
-		const config = parseInstagramTriggerConfig(flowRow.triggerConfig);
-		return config ? matchesInstagramTrigger(config, event) : false;
-	});
+	const candidates = flows
+		.map((flowRow) => ({
+			flowRow,
+			config: parseInstagramTriggerConfig(flowRow.triggerConfig),
+		}))
+		.filter(
+			(item) => item.config && matchesInstagramTrigger(item.config, event),
+		);
+	// Gatilho por tag: quem configurou tags só dispara para contato que
+	// tenha pelo menos uma delas (comparação sem diferenciar maiúsculas).
+	let contactTagNames: string[] | null = null;
+	const matched: FlowRow[] = [];
+	for (const { flowRow, config } of candidates) {
+		if (!config) continue;
+		if (config.tagNames.length) {
+			contactTagNames ??= await input.store.listContactTagNames({
+				deviceId: account.deviceId,
+				igsid: event.igsid,
+			});
+			const owned = new Set(
+				contactTagNames.map((name) => name.trim().toLowerCase()),
+			);
+			if (
+				!config.tagNames.some((name) => owned.has(name.trim().toLowerCase()))
+			) {
+				continue;
+			}
+		}
+		matched.push(flowRow);
+	}
 	if (!matched.length) {
 		return finish("sem_match", "Nenhum fluxo ativo combinou com o evento");
 	}
@@ -415,11 +446,17 @@ export async function processInstagramEvent(input: {
 			media_id: event.mediaId ?? "",
 			profile_url: username ? `https://www.instagram.com/${username}` : "",
 			automation_name: flowRow.name,
+			// Aliases do UaiFlow e perfil da conta conectada (portão de seguidor).
+			name: profileName ?? username ?? "",
+			first_name: (profileName ?? username ?? "").split(" ")[0] ?? "",
+			conta_username: account.username,
+			perfil_conta_url: `https://www.instagram.com/${account.username}`,
 			// Contexto interno do canal (persiste em sessão/delay).
 			_ig_account_id: account.id,
 			_ig_user_id: account.igUserId,
 			_ig_igsid: event.igsid,
 			_ig_comment_id: event.commentId ?? "",
+			_ig_message_id: event.messageId ?? "",
 			_ig_private_reply_used: "0",
 		};
 		const execution = await input.runFlow({
@@ -610,6 +647,20 @@ export function createInstagramStore(db: Db): InstagramStore {
 					),
 				)
 				.orderBy(desc(flow.updatedAt));
+		},
+		async listContactTagNames({ deviceId, igsid }) {
+			const rows = await db
+				.select({ name: tag.name })
+				.from(contactTag)
+				.innerJoin(tag, eq(contactTag.tagId, tag.id))
+				.innerJoin(contact, eq(contactTag.contactId, contact.id))
+				.where(
+					and(
+						eq(contact.deviceId, deviceId),
+						eq(contact.identityKey, instagramContactKey(igsid)),
+					),
+				);
+			return rows.map((row) => row.name);
 		},
 		async saveConnectedAccount(input) {
 			const [existing] = await db

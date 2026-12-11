@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import { healNeverSeededOrganizationRbac } from "@whatsapp-flow/db/organization-rbac";
 import {
 	tenant,
 	tenantMember,
@@ -125,11 +126,28 @@ export async function requireOrganizationPermission(
 	userId: string,
 	permissionKey: OrganizationPermissionKey,
 ) {
-	await requireActiveOrganizationMembership(db, tenantId, userId);
-	if (!(await hasOrganizationPermission(db, tenantId, userId, permissionKey))) {
-		throw new TRPCError({
-			code: "FORBIDDEN",
-			message: "Organization permission required",
-		});
+	const membership = await requireActiveOrganizationMembership(
+		db,
+		tenantId,
+		userId,
+	);
+	if (await hasOrganizationPermission(db, tenantId, userId, permissionKey)) {
+		return;
 	}
+	// Organizations provisioned at sign-up before RBAC seeding existed have
+	// an owner membership but no roles/permissions at all. Let the legacy
+	// owner trigger the one-time seed, then re-check. Regular members never
+	// trigger it, and seeded organizations are never touched (see
+	// healNeverSeededOrganizationRbac), so revoked access stays revoked.
+	if (
+		membership.role === "owner" &&
+		(await healNeverSeededOrganizationRbac(db, tenantId)) &&
+		(await hasOrganizationPermission(db, tenantId, userId, permissionKey))
+	) {
+		return;
+	}
+	throw new TRPCError({
+		code: "FORBIDDEN",
+		message: "Organization permission required",
+	});
 }

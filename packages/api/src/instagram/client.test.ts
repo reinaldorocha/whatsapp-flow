@@ -172,3 +172,68 @@ describe("envios pela Graph API (mock)", () => {
 		);
 	});
 });
+
+describe("mídias e reação (mock)", () => {
+	test("lista stories primeiro e depois posts/reels", async () => {
+		const { fetchFn, calls } = mockFetch([
+			{
+				body: {
+					data: [
+						{
+							id: "post-1",
+							media_type: "VIDEO",
+							media_url: "https://cdn/video.mp4",
+							thumbnail_url: "https://cdn/capa.jpg",
+							caption: "Reel do ebook",
+							permalink: "https://instagram.com/reel/x",
+						},
+					],
+				},
+			},
+			{ body: { data: [{ id: "story-1", media_type: "IMAGE" }] } },
+		]);
+		const client = createInstagramClient({ ...config, fetchFn });
+		const midias = await client.listMedia({
+			igUserId: "999",
+			accessToken: "token",
+		});
+		expect(calls[0]?.url).toContain("/999/media");
+		expect(calls[1]?.url).toContain("/999/stories");
+		expect(midias.map((item) => item.id)).toEqual(["story-1", "post-1"]);
+		expect(midias[0]?.isStory).toBe(true);
+		expect(midias[0]?.mediaType).toBe("STORIES");
+		expect(midias[1]?.caption).toBe("Reel do ebook");
+	});
+
+	test("se stories falharem, devolve os posts mesmo assim", async () => {
+		const { fetchFn } = mockFetch([
+			{ body: { data: [{ id: "post-1", media_type: "IMAGE" }] } },
+			{ status: 400, body: { error: { message: "sem permissão" } } },
+		]);
+		const client = createInstagramClient({ ...config, fetchFn });
+		const midias = await client.listMedia({
+			igUserId: "999",
+			accessToken: "token",
+		});
+		expect(midias.map((item) => item.id)).toEqual(["post-1"]);
+	});
+
+	test("reação usa sender_action react com message_id e emoji", async () => {
+		const { fetchFn, calls } = mockFetch([{ body: { message_id: "mid.r" } }]);
+		const client = createInstagramClient({ ...config, fetchFn });
+		await client.sendReaction({
+			igUserId: "999",
+			recipientId: "111",
+			accessToken: "token",
+			messageId: "mid.1",
+			emoji: "❤️",
+		});
+		const body = JSON.parse(String(calls[0]?.init?.body)) as Record<
+			string,
+			unknown
+		>;
+		expect(body.sender_action).toBe("react");
+		expect(body.payload).toEqual({ message_id: "mid.1", reaction: "❤️" });
+		expect(body.recipient).toEqual({ id: "111" });
+	});
+});

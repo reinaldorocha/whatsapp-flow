@@ -70,13 +70,21 @@ export function useResourceSyncCompletion(resource: SyncResource) {
 		void queryClient.invalidateQueries({ queryKey });
 
 		if (runs.some((run) => run.status === "failed")) {
-			toast.error(`${resourceLabel(resource)} sync failed`);
+			toast.error(
+				`Falha na sincronização de ${resourceLabel(resource).toLowerCase()}`,
+			);
 		} else if (runs.some((run) => run.status === "partial")) {
-			toast.warning(`${resourceLabel(resource)} sync completed with errors`);
+			toast.warning(
+				`Sincronização de ${resourceLabel(resource).toLowerCase()} concluída com erros`,
+			);
 		} else if (runs.some((run) => run.status === "cancelled")) {
-			toast.warning(`${resourceLabel(resource)} sync was cancelled`);
+			toast.warning(
+				`Sincronização de ${resourceLabel(resource).toLowerCase()} cancelada`,
+			);
 		} else {
-			toast.success(`${resourceLabel(resource)} sync completed`);
+			toast.success(
+				`Sincronização de ${resourceLabel(resource).toLowerCase()} concluída`,
+			);
 		}
 		setTracked(null);
 	}, [queryClient, resource, status.data, tracked, trpc]);
@@ -117,7 +125,9 @@ export function ResourceSyncControls({
 		trpc.device.startSync.mutationOptions({
 			onSuccess: (result) => {
 				trackCompletion(result);
-				toast.success(`${resourceLabel(resource)} sync queued`);
+				toast.success(
+					`Sincronização de ${resourceLabel(resource).toLowerCase()} enfileirada`,
+				);
 			},
 			onError: (error) => toast.error(error.message),
 		}),
@@ -128,7 +138,7 @@ export function ResourceSyncControls({
 	return (
 		<div className="flex flex-wrap items-center gap-2">
 			<NativeSelect
-				aria-label={`Device to sync ${resource}`}
+				aria-label={`Dispositivo para sincronizar ${resourceLabel(resource).toLowerCase()}`}
 				className="h-8 min-w-44 text-xs"
 				value={deviceId}
 				onChange={(event) => setDeviceId(event.target.value)}
@@ -136,8 +146,8 @@ export function ResourceSyncControls({
 			>
 				<NativeSelectOption value="">
 					{hasMultipleDevices
-						? "Select connected device"
-						: "No connected device"}
+						? "Selecione um dispositivo conectado"
+						: "Nenhum dispositivo conectado"}
 				</NativeSelectOption>
 				{eligibleDevices.map((device) => (
 					<NativeSelectOption key={device.id} value={device.id}>
@@ -162,12 +172,12 @@ export function ResourceSyncControls({
 			>
 				<RefreshCw className="size-3.5" />
 				{startSync.isPending
-					? "Queueing..."
-					: `Sync ${resourceLabel(resource)}`}
+					? "Enfileirando..."
+					: `Sincronizar ${resourceLabel(resource).toLowerCase()}`}
 			</Button>
 			{eligibleDevices.length === 0 && (
 				<p className="text-muted-foreground text-xs">
-					A connected Baileys device is required.
+					É necessário um dispositivo Baileys conectado.
 				</p>
 			)}
 		</div>
@@ -176,6 +186,8 @@ export function ResourceSyncControls({
 
 function resourceLabel(resource: SyncResource) {
 	return resource === "newsletters"
-		? "Newsletters"
-		: `${resource.slice(0, 1).toUpperCase()}${resource.slice(1)}`;
+		? "Canais"
+		: resource === "groups"
+			? "Grupos"
+			: "Contatos";
 }

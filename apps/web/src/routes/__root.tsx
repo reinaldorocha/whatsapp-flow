@@ -133,7 +133,7 @@ function BrandingRuntime() {
 
 function RootDocument() {
 	return (
-		<html lang="en" className="dark">
+		<html lang="pt-BR" className="dark">
 			<head>
 				<HeadContent />
 			</head>

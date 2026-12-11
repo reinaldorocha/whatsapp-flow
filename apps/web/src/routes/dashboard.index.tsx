@@ -17,7 +17,7 @@ export const Route = createFileRoute("/dashboard/")({
 			)
 		).map((organization) => {
 			if (!organization.slug) {
-				throw new Error("Organization is missing a slug");
+				throw new Error("A organização está sem slug");
 			}
 
 			return { ...organization, slug: organization.slug };
@@ -45,17 +45,20 @@ function OrganizationPickerPage() {
 					<div className="mb-2 flex size-10 items-center justify-center rounded-lg bg-primary text-primary-foreground">
 						<Building2 className="size-5" />
 					</div>
-					<CardTitle>Select an organization</CardTitle>
+					<CardTitle>Selecione uma organização</CardTitle>
 					<CardDescription>
-						Choose the organization you want to manage.
+						Escolha a organização que você quer gerenciar.
 					</CardDescription>
 				</CardHeader>
 				<CardContent>
 					{organizations.length === 0 ? (
 						<div className="rounded-lg border border-dashed p-6 text-center">
-							<p className="font-medium text-sm">No organizations available</p>
+							<p className="font-medium text-sm">
+								Nenhuma organização disponível
+							</p>
 							<p className="mt-1 text-muted-foreground text-sm">
-								Ask an organization administrator to add you as a member.
+								Peça a um administrador da organização para adicionar você como
+								membro.
 							</p>
 						</div>
 					) : (

@@ -20,8 +20,16 @@ export type InstagramTriggerConfig = {
 	triggerKind: InstagramTriggerKind;
 	keywords: string[];
 	matchType: InstagramMatchType;
-	/** Post específico (media id); null = qualquer post. */
+	/** Post específico (media id); null = qualquer post. (legado, 1 post) */
 	postId: string | null;
+	/** Posts/stories específicos (media ids); vazio = qualquer um. */
+	postIds: string[];
+	/**
+	 * Gatilho por tag: só dispara se o contato tiver pelo menos uma destas
+	 * tags (nomes). Vazio = sem filtro. No UaiFlow era "preparar"; aqui é
+	 * filtro do gatilho, como o senderTagIds do WhatsApp.
+	 */
+	tagNames: string[];
 };
 
 export type InstagramEventType =
@@ -42,6 +50,8 @@ export type ParsedInstagramEvent = {
 	username: string | null;
 	commentId: string | null;
 	mediaId: string | null;
+	/** ID da DM recebida (mid), para o bloco Enviar reação. */
+	messageId: string | null;
 	/** Texto do comentário/DM, ou payload do postback/quick-reply. */
 	text: string;
 	/** Payload de botão/quick-reply, quando houver. */
@@ -143,6 +153,7 @@ export function parseInstagramWebhook(body: unknown): ParsedInstagramEvent[] {
 				username: readString(from, "username"),
 				commentId,
 				mediaId: readString(value, "media_id") ?? readString(media, "id"),
+				messageId: null,
 				text,
 				payload: null,
 				ignored: igsid === igUserId || !text,
@@ -169,6 +180,7 @@ export function parseInstagramWebhook(body: unknown): ParsedInstagramEvent[] {
 				username,
 				commentId: null,
 				mediaId: null,
+				messageId: null,
 				raw: { entry, event },
 			};
 
@@ -183,6 +195,7 @@ export function parseInstagramWebhook(body: unknown): ParsedInstagramEvent[] {
 						readString(reaction, "reaction") ??
 						"",
 					payload: null,
+					messageId: readString(reaction, "mid"),
 					ignored: false,
 				});
 				continue;
@@ -214,6 +227,7 @@ export function parseInstagramWebhook(body: unknown): ParsedInstagramEvent[] {
 					? `dm:${mid}`
 					: `${postback ? "postback" : "dm"}:${igUserId}:${igsid}:${timestamp ?? ""}:${payload ?? text}`,
 				mediaId: readString(story, "id"),
+				messageId: mid,
 				text,
 				payload,
 				ignored,
@@ -243,7 +257,14 @@ export function matchesInstagramTrigger(
 		event.eventType === expectedType ||
 		(expectedType === "dm" && event.eventType === "postback");
 	if (!eventMatches) return false;
-	if (config.postId && config.postId !== event.mediaId) return false;
+	const postIds = config.postIds?.length
+		? config.postIds
+		: config.postId
+			? [config.postId]
+			: [];
+	if (postIds.length && (!event.mediaId || !postIds.includes(event.mediaId))) {
+		return false;
+	}
 	if (config.matchType === "any") return true;
 	const keywords = config.keywords.map(normalizeInstagramText).filter(Boolean);
 	if (!keywords.length) return false;
@@ -303,5 +324,20 @@ export function parseInstagramTriggerConfig(
 		typeof config.postId === "string" && config.postId.trim()
 			? config.postId.trim()
 			: null;
-	return { triggerKind: kind, keywords, matchType, postId };
+	const postIds = [
+		...new Set(
+			(Array.isArray(config.postIds) ? config.postIds : [])
+				.map((item) => String(item).trim())
+				.filter(Boolean),
+		),
+	];
+	if (postId && !postIds.includes(postId)) postIds.push(postId);
+	const tagNames = [
+		...new Set(
+			(Array.isArray(config.tagNames) ? config.tagNames : [])
+				.map((item) => String(item).trim())
+				.filter(Boolean),
+		),
+	];
+	return { triggerKind: kind, keywords, matchType, postId, postIds, tagNames };
 }

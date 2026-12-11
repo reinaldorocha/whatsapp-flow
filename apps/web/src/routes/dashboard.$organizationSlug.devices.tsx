@@ -99,6 +99,13 @@ const statusColors: Record<string, string> = {
 	banned: "bg-red-500",
 };
 
+const statusLabels: Record<string, string> = {
+	connected: "Conectado",
+	connecting: "Conectando",
+	disconnected: "Desconectado",
+	banned: "Banido",
+};
+
 function DeviceStatusBadge({ status }: { status: string }) {
 	return (
 		<span className="inline-flex items-center gap-1.5 text-xs">
@@ -108,7 +115,7 @@ function DeviceStatusBadge({ status }: { status: string }) {
 					statusColors[status] ?? "bg-gray-400",
 				)}
 			/>
-			{status}
+			{statusLabels[status] ?? status}
 		</span>
 	);
 }
@@ -135,9 +142,9 @@ function getMetaWarnings(device: {
 }) {
 	if (device.provider !== "meta_cloud") return [];
 	return [
-		device.status === "disconnected" ? "Validation needed" : null,
-		!device.lastWebhookAt ? "No webhook received" : null,
-		device.lastError ? "Last error present" : null,
+		device.status === "disconnected" ? "Validação necessária" : null,
+		!device.lastWebhookAt ? "Nenhum webhook recebido" : null,
+		device.lastError ? "Há um erro recente" : null,
 	].filter(Boolean) as string[];
 }
 
@@ -198,14 +205,14 @@ function loadFacebookSdk(appId: string, graphApiVersion: string) {
 	return new Promise<FacebookSdk>((resolve, reject) => {
 		const existing = document.getElementById("facebook-jssdk");
 		const timeout = window.setTimeout(
-			() => reject(new Error("Facebook SDK failed to load")),
+			() => reject(new Error("Falha ao carregar o SDK do Facebook")),
 			15_000,
 		);
 
 		window.fbAsyncInit = () => {
 			if (!window.FB) {
 				window.clearTimeout(timeout);
-				reject(new Error("Facebook SDK is unavailable"));
+				reject(new Error("O SDK do Facebook está indisponível"));
 				return;
 			}
 			window.FB.init({
@@ -225,10 +232,10 @@ function loadFacebookSdk(appId: string, graphApiVersion: string) {
 		script.async = true;
 		script.defer = true;
 		script.crossOrigin = "anonymous";
-		script.src = "https://connect.facebook.net/en_US/sdk.js";
+		script.src = "https://connect.facebook.net/pt_BR/sdk.js";
 		script.onerror = () => {
 			window.clearTimeout(timeout);
-			reject(new Error("Facebook SDK failed to load"));
+			reject(new Error("Falha ao carregar o SDK do Facebook"));
 		};
 		document.body.appendChild(script);
 	});
@@ -289,7 +296,7 @@ function AddDeviceDialog({ onAdded }: { onAdded: () => void }) {
 	const create = useMutation(
 		trpc.device.create.mutationOptions({
 			onSuccess: () => {
-				toast.success("Device added");
+				toast.success("Dispositivo adicionado");
 				reset();
 				setOpen(false);
 				onAdded();
@@ -300,7 +307,7 @@ function AddDeviceDialog({ onAdded }: { onAdded: () => void }) {
 	const createMeta = useMutation(
 		trpc.device.createMeta.mutationOptions({
 			onSuccess: () => {
-				toast.success("Meta WhatsApp connection added");
+				toast.success("Conexão do WhatsApp via Meta adicionada");
 				reset();
 				setOpen(false);
 				onAdded();
@@ -311,7 +318,7 @@ function AddDeviceDialog({ onAdded }: { onAdded: () => void }) {
 	const createMetaEmbedded = useMutation(
 		trpc.device.createMetaEmbedded.mutationOptions({
 			onSuccess: () => {
-				toast.success("Meta WhatsApp connection added");
+				toast.success("Conexão do WhatsApp via Meta adicionada");
 				reset();
 				setOpen(false);
 				onAdded();
@@ -363,11 +370,11 @@ function AddDeviceDialog({ onAdded }: { onAdded: () => void }) {
 	const startEmbeddedSignup = async () => {
 		const config = embeddedSignupConfig.data;
 		if (!name.trim()) {
-			toast.error("Name is required");
+			toast.error("O nome é obrigatório");
 			return;
 		}
 		if (!config?.configured || !config.appId || !config.configId) {
-			toast.error("Meta Embedded Signup is not configured");
+			toast.error("O cadastro incorporado da Meta não está configurado");
 			return;
 		}
 
@@ -377,13 +384,17 @@ function AddDeviceDialog({ onAdded }: { onAdded: () => void }) {
 				(response) => {
 					const code = response.authResponse?.code;
 					if (!code) {
-						toast.error("Meta Embedded Signup did not return an auth code");
+						toast.error(
+							"O cadastro incorporado da Meta não retornou um código de autenticação",
+						);
 						return;
 					}
 
 					const returnedState = response.authResponse?.state;
 					if (!returnedState || returnedState !== config.state) {
-						toast.error("Meta Embedded Signup state mismatch");
+						toast.error(
+							"Divergência de estado no cadastro incorporado da Meta",
+						);
 						return;
 					}
 
@@ -398,7 +409,7 @@ function AddDeviceDialog({ onAdded }: { onAdded: () => void }) {
 						pendingEmbeddedAuthRef.current = null;
 						pendingEmbeddedTimeoutRef.current = null;
 						toast.error(
-							"Meta Embedded Signup did not return a phone number ID",
+							"O cadastro incorporado da Meta não retornou o ID do número de telefone",
 						);
 					}, 5000);
 				},
@@ -417,7 +428,7 @@ function AddDeviceDialog({ onAdded }: { onAdded: () => void }) {
 			toast.error(
 				error instanceof Error
 					? error.message
-					: "Failed to start Meta Embedded Signup",
+					: "Falha ao iniciar o cadastro incorporado da Meta",
 			);
 		}
 	};
@@ -437,19 +448,19 @@ function AddDeviceDialog({ onAdded }: { onAdded: () => void }) {
 		<Dialog open={open} onOpenChange={handleOpenChange}>
 			<DialogTrigger className={cn(buttonVariants({ size: "sm" }), "text-xs")}>
 				<Plus className="size-3.5" />
-				Add Connection
+				Adicionar conexão
 			</DialogTrigger>
 			<DialogContent className="sm:max-w-2xl">
 				<DialogHeader>
-					<DialogTitle>Add WhatsApp connection</DialogTitle>
+					<DialogTitle>Adicionar conexão do WhatsApp</DialogTitle>
 					<DialogDescription>
-						Choose unofficial linked-device access or the official Meta Cloud
-						API.
+						Escolha o acesso não oficial por aparelho conectado ou a API oficial
+						da Meta Cloud.
 					</DialogDescription>
 				</DialogHeader>
 				<div className="space-y-4">
 					<div className="space-y-2">
-						<Label htmlFor="provider">Provider</Label>
+						<Label htmlFor="provider">Provedor</Label>
 						<NativeSelect
 							id="provider"
 							className="w-full"
@@ -462,15 +473,15 @@ function AddDeviceDialog({ onAdded }: { onAdded: () => void }) {
 								WhatsApp Web / Baileys
 							</NativeSelectOption>
 							<NativeSelectOption value="meta_cloud">
-								Official Meta Cloud API
+								API oficial da Meta Cloud
 							</NativeSelectOption>
 						</NativeSelect>
 					</div>
 					<div className="space-y-2">
-						<Label htmlFor="name">Name</Label>
+						<Label htmlFor="name">Nome</Label>
 						<Input
 							id="name"
-							placeholder={isMeta ? "Business WhatsApp" : "My Phone"}
+							placeholder={isMeta ? "WhatsApp comercial" : "Meu celular"}
 							value={name}
 							onChange={(e) => setName(e.target.value)}
 						/>
@@ -480,10 +491,10 @@ function AddDeviceDialog({ onAdded }: { onAdded: () => void }) {
 							<div className="rounded-lg border bg-muted/30 p-3">
 								<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
 									<div className="space-y-1">
-										<p className="font-medium text-sm">Connect with Meta</p>
+										<p className="font-medium text-sm">Conectar com a Meta</p>
 										<p className="text-muted-foreground text-xs">
-											Recommended for production. Manual setup remains available
-											below.
+											Recomendado para produção. A configuração manual continua
+											disponível abaixo.
 										</p>
 									</div>
 									<Button
@@ -498,14 +509,14 @@ function AddDeviceDialog({ onAdded }: { onAdded: () => void }) {
 										onClick={startEmbeddedSignup}
 									>
 										<Cloud className="size-3.5" />
-										Connect with Meta
+										Conectar com a Meta
 									</Button>
 								</div>
 								{!embeddedSignupConfigured && (
 									<p className="mt-2 text-muted-foreground text-xs">
-										Set META_APP_ID, META_APP_SECRET, and
-										META_EMBEDDED_SIGNUP_CONFIG_ID on the server to enable this
-										path.
+										Defina META_APP_ID, META_APP_SECRET e
+										META_EMBEDDED_SIGNUP_CONFIG_ID no servidor para habilitar
+										este caminho.
 									</p>
 								)}
 							</div>
@@ -519,7 +530,7 @@ function AddDeviceDialog({ onAdded }: { onAdded: () => void }) {
 				</div>
 				<DialogFooter>
 					<Button variant="outline" onClick={() => handleOpenChange(false)}>
-						Cancel
+						Cancelar
 					</Button>
 					<Button
 						disabled={!canSubmit || isPending}
@@ -539,7 +550,7 @@ function AddDeviceDialog({ onAdded }: { onAdded: () => void }) {
 							});
 						}}
 					>
-						{isPending ? "Creating..." : "Create"}
+						{isPending ? "Criando..." : "Criar"}
 					</Button>
 				</DialogFooter>
 			</DialogContent>
@@ -569,7 +580,7 @@ function QrModal({
 	const pairingCodeMut = useMutation(
 		trpc.device.requestPairingCode.mutationOptions({
 			onSuccess: ({ code }) => setPairingCode(code),
-			onError: () => toast.error("Failed to request pairing code"),
+			onError: () => toast.error("Falha ao solicitar o código de pareamento"),
 		}),
 	);
 
@@ -608,8 +619,8 @@ function QrModal({
 		if (status === "connected") {
 			toast.success(
 				phoneNumber
-					? `WhatsApp connected (${phoneNumber})`
-					: "WhatsApp connected",
+					? `WhatsApp conectado (${phoneNumber})`
+					: "WhatsApp conectado",
 			);
 			onStatusChange?.();
 			onOpenChange(false);
@@ -620,23 +631,23 @@ function QrModal({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="sm:max-w-2xl">
 				<DialogHeader>
-					<DialogTitle>Connect WhatsApp</DialogTitle>
+					<DialogTitle>Conectar o WhatsApp</DialogTitle>
 					<DialogDescription>
-						Scan the QR code or request a pairing code with your country-code
-						phone number.
+						Escaneie o QR code ou solicite um código de pareamento com o número
+						com código do país.
 					</DialogDescription>
 				</DialogHeader>
 				<div className="grid gap-4 md:grid-cols-[16rem_1fr]">
 					<div className="flex flex-col items-center gap-3">
 						{qrCode ? (
-							<img src={qrCode} alt="WhatsApp QR Code" className="size-64" />
+							<img src={qrCode} alt="QR code do WhatsApp" className="size-64" />
 						) : (
 							<Skeleton className="size-64" />
 						)}
 						<DeviceStatusBadge status={status} />
 					</div>
 					<div className="flex flex-col gap-2">
-						<p className="font-medium text-xs">Pairing code</p>
+						<p className="font-medium text-xs">Código de pareamento</p>
 						<Input
 							placeholder="6281234567890"
 							value={phoneNumber}
@@ -656,7 +667,7 @@ function QrModal({
 								})
 							}
 						>
-							{pairingCodeMut.isPending ? "Requesting..." : "Get code"}
+							{pairingCodeMut.isPending ? "Solicitando..." : "Obter código"}
 						</Button>
 						{pairingCode && (
 							<div className="border bg-muted px-3 py-2 text-center font-mono text-lg tracking-widest">
@@ -664,8 +675,8 @@ function QrModal({
 							</div>
 						)}
 						<p className="text-[10px] text-muted-foreground">
-							Use WhatsApp Linked Devices, choose link with phone number, then
-							enter this code.
+							No WhatsApp, em Aparelhos conectados, escolha conectar com número
+							de telefone e digite este código.
 						</p>
 					</div>
 				</div>
@@ -690,7 +701,7 @@ function DevicesPage() {
 		trpc.device.connect.mutationOptions({
 			onSuccess: () => {
 				refetch();
-				toast.success("Connecting...");
+				toast.success("Conectando...");
 			},
 		}),
 	);
@@ -699,7 +710,7 @@ function DevicesPage() {
 		trpc.device.disconnect.mutationOptions({
 			onSuccess: () => {
 				refetch();
-				toast.success("Disconnected");
+				toast.success("Desconectado");
 			},
 		}),
 	);
@@ -708,7 +719,7 @@ function DevicesPage() {
 		trpc.device.logout.mutationOptions({
 			onSuccess: () => {
 				refetch();
-				toast.success("Session reset");
+				toast.success("Sessão reiniciada");
 			},
 		}),
 	);
@@ -717,13 +728,13 @@ function DevicesPage() {
 		trpc.device.delete.mutationOptions({
 			onSuccess: () => {
 				refetch();
-				toast.success("Device deleted");
+				toast.success("Dispositivo excluído");
 			},
 		}),
 	);
 	const syncAllMut = useMutation(
 		trpc.device.startSync.mutationOptions({
-			onSuccess: () => toast.success("Resource sync queued"),
+			onSuccess: () => toast.success("Sincronização enfileirada"),
 			onError: (error) => toast.error(error.message),
 		}),
 	);
@@ -737,7 +748,7 @@ function DevicesPage() {
 		<div className="space-y-4">
 			<div className="flex items-center justify-between">
 				<p className="text-muted-foreground text-sm">
-					Manage your WhatsApp devices
+					Gerencie seus dispositivos do WhatsApp
 				</p>
 				<AddDeviceDialog onAdded={() => refetch()} />
 			</div>
@@ -747,7 +758,9 @@ function DevicesPage() {
 					{devices.length === 0 ? (
 						<div className="flex flex-col items-center gap-3 py-12">
 							<Smartphone className="size-10 text-muted-foreground/50" />
-							<p className="text-muted-foreground text-sm">No devices yet</p>
+							<p className="text-muted-foreground text-sm">
+								Nenhum dispositivo ainda
+							</p>
 							<AddDeviceDialog onAdded={() => refetch()} />
 						</div>
 					) : (
@@ -757,18 +770,18 @@ function DevicesPage() {
 							columns={[
 								{
 									key: "name",
-									header: "Name",
+									header: "Nome",
 									className: "font-medium",
 									cell: (d) => d.name,
 								},
 								{
 									key: "provider",
-									header: "Provider",
+									header: "Provedor",
 									cell: (d) => <ProviderBadge provider={d.provider} />,
 								},
 								{
 									key: "phone",
-									header: "Phone",
+									header: "Telefone",
 									className: "text-muted-foreground",
 									cell: (d) => d.displayPhoneNumber ?? d.phoneNumber ?? "—",
 								},
@@ -795,9 +808,10 @@ function DevicesPage() {
 								},
 								{
 									key: "added",
-									header: "Added",
+									header: "Adicionado em",
 									className: "text-muted-foreground",
-									cell: (d) => new Date(d.createdAt).toLocaleDateString(),
+									cell: (d) =>
+										new Date(d.createdAt).toLocaleDateString("pt-BR"),
 								},
 								{
 									key: "actions",
@@ -826,7 +840,7 @@ function DevicesPage() {
 															}
 														>
 															<RefreshCw className="size-3.5" />
-															Sync All
+															Sincronizar tudo
 														</DropdownMenuItem>
 													)}
 												{d.status === "disconnected" && (
@@ -839,8 +853,8 @@ function DevicesPage() {
 															<Power className="size-3.5" />
 														)}
 														{d.provider === "meta_cloud"
-															? "Validate"
-															: "Connect"}
+															? "Validar"
+															: "Conectar"}
 													</DropdownMenuItem>
 												)}
 												{d.status !== "disconnected" && (
@@ -853,7 +867,7 @@ function DevicesPage() {
 														}
 													>
 														<PowerOff className="size-3.5" />
-														Disconnect
+														Desconectar
 													</DropdownMenuItem>
 												)}
 												{d.status === "connecting" &&
@@ -862,7 +876,7 @@ function DevicesPage() {
 															onClick={() => setQrDeviceId(d.id)}
 														>
 															<QrCode className="size-3.5" />
-															Show QR
+															Mostrar QR code
 														</DropdownMenuItem>
 													)}
 												{d.provider === "meta_cloud" && (
@@ -870,7 +884,7 @@ function DevicesPage() {
 														onClick={() => setEditingMetaDeviceId(d.id)}
 													>
 														<Settings className="size-3.5" />
-														Configure
+														Configurar
 													</DropdownMenuItem>
 												)}
 												<DropdownMenuItem
@@ -884,8 +898,8 @@ function DevicesPage() {
 												>
 													<LogOut className="size-3.5" />
 													{d.provider === "meta_cloud"
-														? "Remove credentials"
-														: "Reset session"}
+														? "Remover credenciais"
+														: "Reiniciar sessão"}
 												</DropdownMenuItem>
 												<DropdownMenuItem
 													variant="destructive"
@@ -897,7 +911,7 @@ function DevicesPage() {
 													}
 												>
 													<Trash2 className="size-3.5" />
-													Delete
+													Excluir
 												</DropdownMenuItem>
 											</DropdownMenuContent>
 										</DropdownMenu>

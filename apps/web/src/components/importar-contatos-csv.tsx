@@ -14,7 +14,7 @@ import {
 	NativeSelectOption,
 } from "@whatsapp-flow/ui/components/native-select";
 import { Upload } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { useTRPC } from "@/utils/trpc";
 
@@ -50,6 +50,8 @@ export function ImportarContatosCsv({
 	const [open, setOpen] = useState(false);
 	const [csv, setCsv] = useState("");
 	const [deviceId, setDeviceId] = useState("");
+	const [fileName, setFileName] = useState("");
+	const fileInputRef = useRef<HTMLInputElement>(null);
 	const [preview, setPreview] = useState<Preview | null>(null);
 	const [report, setReport] = useState<Report | null>(null);
 
@@ -82,6 +84,7 @@ export function ImportarContatosCsv({
 				if (!next) {
 					setPreview(null);
 					setReport(null);
+					setFileName("");
 				}
 			}}
 		>
@@ -129,19 +132,36 @@ export function ImportarContatosCsv({
 						<label className="font-medium text-xs" htmlFor="csv-file">
 							Arquivo CSV
 						</label>
-						<input
-							id="csv-file"
-							type="file"
-							accept=".csv,text/csv,text/plain"
-							className="text-xs"
-							onChange={async (event) => {
-								const file = event.target.files?.[0];
-								if (!file) return;
-								setCsv(await file.text());
-								setPreview(null);
-								setReport(null);
-							}}
-						/>
+						<div className="flex items-center gap-2">
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								className="h-8 text-xs"
+								onClick={() => fileInputRef.current?.click()}
+							>
+								Escolher arquivo
+							</Button>
+							<span className="truncate text-muted-foreground text-xs">
+								{fileName || "Nenhum arquivo escolhido"}
+							</span>
+							<input
+								ref={fileInputRef}
+								id="csv-file"
+								type="file"
+								accept=".csv,text/csv,text/plain"
+								className="hidden"
+								onChange={async (event) => {
+									const file = event.target.files?.[0];
+									event.target.value = "";
+									if (!file) return;
+									setFileName(file.name);
+									setCsv(await file.text());
+									setPreview(null);
+									setReport(null);
+								}}
+							/>
+						</div>
 					</div>
 					<div className="flex flex-col gap-1">
 						<label className="font-medium text-xs" htmlFor="csv-text">
@@ -156,6 +176,7 @@ export function ImportarContatosCsv({
 							value={csv}
 							onChange={(event) => {
 								setCsv(event.target.value);
+								setFileName("");
 								setPreview(null);
 								setReport(null);
 							}}

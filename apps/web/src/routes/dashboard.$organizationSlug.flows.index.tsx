@@ -59,6 +59,20 @@ const statusColors: Record<string, string> = {
 	paused: "bg-yellow-500",
 };
 
+const statusLabels: Record<string, string> = {
+	active: "Ativo",
+	draft: "Rascunho",
+	paused: "Pausado",
+};
+
+const triggerLabels: Record<string, string> = {
+	any_message: "Qualquer mensagem",
+	instagram: "Instagram",
+	keyword: "Palavra-chave",
+	schedule: "Agendamento",
+	webhook: "Webhook",
+};
+
 function FlowStatusBadge({ status }: { status: string }) {
 	return (
 		<span className="inline-flex items-center gap-1.5 text-xs">
@@ -68,7 +82,7 @@ function FlowStatusBadge({ status }: { status: string }) {
 					statusColors[status] ?? "bg-gray-400",
 				)}
 			/>
-			{status}
+			{statusLabels[status] ?? status}
 		</span>
 	);
 }
@@ -81,14 +95,16 @@ function FlowAccessBadge({
 	owner: { name: string; email: string };
 }) {
 	if (capability === "owner") {
-		return <Badge variant="secondary">Owned</Badge>;
+		return <Badge variant="secondary">Próprio</Badge>;
 	}
 
 	return (
 		<div className="space-y-1">
-			<Badge variant="outline">Shared · {capability}</Badge>
+			<Badge variant="outline">
+				Compartilhado · {capability === "editor" ? "editor" : "leitor"}
+			</Badge>
 			<p className="max-w-48 truncate text-muted-foreground text-xs">
-				Shared by {owner.name} · {owner.email}
+				Compartilhado por {owner.name} · {owner.email}
 			</p>
 		</div>
 	);
@@ -123,7 +139,7 @@ function CreateFlowDialog({ onCreated }: { onCreated: () => void }) {
 				setName("");
 				setOpen(false);
 				onCreated();
-				toast.success("Flow created");
+				toast.success("Fluxo criado");
 			},
 		}),
 	);
@@ -132,15 +148,17 @@ function CreateFlowDialog({ onCreated }: { onCreated: () => void }) {
 		<Dialog open={open} onOpenChange={setOpen}>
 			<DialogTrigger className={cn(buttonVariants({ size: "sm" }), "text-xs")}>
 				<Plus className="size-3.5" />
-				New Flow
+				Novo fluxo
 			</DialogTrigger>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Create Flow</DialogTitle>
-					<DialogDescription>Name your automation flow.</DialogDescription>
+					<DialogTitle>Criar fluxo</DialogTitle>
+					<DialogDescription>
+						Dê um nome ao seu fluxo de automação.
+					</DialogDescription>
 				</DialogHeader>
 				<Input
-					placeholder="Welcome Message"
+					placeholder="Mensagem de boas-vindas"
 					value={name}
 					onChange={(e) => setName(e.target.value)}
 					onKeyDown={(e) => {
@@ -151,7 +169,7 @@ function CreateFlowDialog({ onCreated }: { onCreated: () => void }) {
 				/>
 				<DialogFooter>
 					<Button variant="outline" onClick={() => setOpen(false)}>
-						Cancel
+						Cancelar
 					</Button>
 					<Button
 						disabled={!name.trim() || create.isPending}
@@ -159,7 +177,7 @@ function CreateFlowDialog({ onCreated }: { onCreated: () => void }) {
 							create.mutate({ name: name.trim(), tenantId: organization.id })
 						}
 					>
-						{create.isPending ? "Creating..." : "Create"}
+						{create.isPending ? "Criando..." : "Criar"}
 					</Button>
 				</DialogFooter>
 			</DialogContent>
@@ -183,7 +201,7 @@ function FlowsPage() {
 		trpc.flow.delete.mutationOptions({
 			onSuccess: () => {
 				refetch();
-				toast.success("Flow deleted");
+				toast.success("Fluxo excluído");
 			},
 		}),
 	);
@@ -192,7 +210,7 @@ function FlowsPage() {
 		trpc.flow.duplicate.mutationOptions({
 			onSuccess: () => {
 				refetch();
-				toast.success("Flow duplicated");
+				toast.success("Fluxo duplicado");
 			},
 		}),
 	);
@@ -201,7 +219,7 @@ function FlowsPage() {
 		trpc.flow.toggleStatus.mutationOptions({
 			onSuccess: () => {
 				refetch();
-				toast.success("Status updated");
+				toast.success("Status atualizado");
 			},
 		}),
 	);
@@ -259,7 +277,7 @@ function FlowsPage() {
 		<div className="space-y-4">
 			<div className="flex items-center justify-between">
 				<p className="text-muted-foreground text-sm">
-					Automate WhatsApp conversations
+					Automatize conversas do WhatsApp
 				</p>
 				<CreateFlowDialog onCreated={() => refetch()} />
 			</div>
@@ -269,7 +287,9 @@ function FlowsPage() {
 					{flows.length === 0 ? (
 						<div className="flex flex-col items-center gap-3 py-12">
 							<MessageSquare className="size-10 text-muted-foreground/50" />
-							<p className="text-muted-foreground text-sm">No flows yet</p>
+							<p className="text-muted-foreground text-sm">
+								Nenhum fluxo ainda
+							</p>
 							<CreateFlowDialog onCreated={() => refetch()} />
 						</div>
 					) : (
@@ -279,7 +299,7 @@ function FlowsPage() {
 							columns={[
 								{
 									key: "name",
-									header: "Name",
+									header: "Nome",
 									className: "font-medium",
 									cell: (f) => (
 										<Link
@@ -296,7 +316,7 @@ function FlowsPage() {
 								},
 								{
 									key: "access",
-									header: "Access",
+									header: "Acesso",
 									cell: (f) => (
 										<FlowAccessBadge
 											capability={f.accessCapability}
@@ -306,7 +326,7 @@ function FlowsPage() {
 								},
 								{
 									key: "device",
-									header: "Device",
+									header: "Dispositivo",
 									cell: (f) => (
 										<DeviceBadge
 											deviceId={f.deviceId}
@@ -316,9 +336,9 @@ function FlowsPage() {
 								},
 								{
 									key: "trigger",
-									header: "Trigger",
+									header: "Gatilho",
 									className: "text-muted-foreground",
-									cell: (f) => f.triggerType,
+									cell: (f) => triggerLabels[f.triggerType] ?? f.triggerType,
 								},
 								{
 									key: "status",
@@ -327,9 +347,10 @@ function FlowsPage() {
 								},
 								{
 									key: "updated",
-									header: "Updated",
+									header: "Atualizado",
 									className: "text-muted-foreground",
-									cell: (f) => new Date(f.updatedAt).toLocaleDateString(),
+									cell: (f) =>
+										new Date(f.updatedAt).toLocaleDateString("pt-BR"),
 								},
 								{
 									key: "actions",
@@ -346,8 +367,8 @@ function FlowsPage() {
 														disabled={f.accessCapability === "viewer"}
 														title={
 															f.accessCapability === "viewer"
-																? "View-only access"
-																: "Flow actions"
+																? "Acesso somente leitura"
+																: "Ações do fluxo"
 														}
 													/>
 												}
@@ -365,7 +386,7 @@ function FlowsPage() {
 														}
 													>
 														<Copy className="size-3.5" />
-														Duplicate
+														Duplicar
 													</DropdownMenuItem>
 												)}
 												{f.accessCapability === "owner" &&
@@ -374,7 +395,7 @@ function FlowsPage() {
 															onClick={() => requestActivate(f.id)}
 														>
 															<Play className="size-3.5" />
-															Activate
+															Ativar
 														</DropdownMenuItem>
 													)}
 												{f.accessCapability === "owner" &&
@@ -389,7 +410,7 @@ function FlowsPage() {
 															}
 														>
 															<Pause className="size-3.5" />
-															Pause
+															Pausar
 														</DropdownMenuItem>
 													)}
 												{f.accessCapability === "owner" && (
@@ -403,7 +424,7 @@ function FlowsPage() {
 														}
 													>
 														<Trash2 className="size-3.5" />
-														Delete
+														Excluir
 													</DropdownMenuItem>
 												)}
 											</DropdownMenuContent>
@@ -428,16 +449,16 @@ function FlowsPage() {
 						<AlertDialogMedia className="bg-destructive/10">
 							<AlertTriangle className="size-5 text-destructive" />
 						</AlertDialogMedia>
-						<AlertDialogTitle>Activate and replace?</AlertDialogTitle>
+						<AlertDialogTitle>Ativar e substituir?</AlertDialogTitle>
 						<AlertDialogDescription>
-							Activating this flow will pause{" "}
-							<strong>"{activeFlowOnDevice?.name}"</strong> on{" "}
-							<strong>{deviceForTarget?.name ?? "device"}</strong>. Only one
-							flow can be active per device at a time.
+							Ativar este fluxo vai pausar{" "}
+							<strong>"{activeFlowOnDevice?.name}"</strong> no{" "}
+							<strong>{deviceForTarget?.name ?? "dispositivo"}</strong>. Só um
+							fluxo pode estar ativo por dispositivo de cada vez.
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter>
-						<AlertDialogCancel>Cancel</AlertDialogCancel>
+						<AlertDialogCancel>Cancelar</AlertDialogCancel>
 						<AlertDialogAction
 							onClick={() => {
 								if (confirmFlowId) {
@@ -450,7 +471,7 @@ function FlowsPage() {
 								setConfirmFlowId(null);
 							}}
 						>
-							Activate
+							Ativar
 						</AlertDialogAction>
 					</AlertDialogFooter>
 				</AlertDialogContent>
