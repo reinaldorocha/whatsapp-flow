@@ -4,9 +4,9 @@
  *
  * Diferenças para o original: configuração e `fetch` são injetáveis (testes
  * com mock, sem credencial real), nenhum token/segredo vai para log e as
- * mensagens de erro são em pt-BR. Publicação de conteúdo (feed/reels/story/
- * carrossel), menu persistente e ice breakers do UaiFlow ficaram de fora
- * desta fase (ver docs/INSTAGRAM.md).
+ * mensagens de erro são em pt-BR. Inclui menu persistente, ice breakers,
+ * diagnóstico (assinatura de webhook) e publicação de conteúdo
+ * (feed/reel/story/carrossel), portados do UaiFlow na frente Instagram.
  */
 
 export type FetchFn = (
@@ -76,6 +76,30 @@ export type InstagramMediaItem = {
 	isStory: boolean;
 };
 
+/** Item do menu persistente do direct (messenger_profile). */
+export type InstagramMenuItem = {
+	title: string;
+	type: "postback" | "web_url";
+	payload?: string | null;
+	url?: string | null;
+};
+
+/** Pergunta inicial do direct (ice breaker, máx. 4 na Meta). */
+export type InstagramIceBreaker = { question: string; payload: string };
+
+export type InstagramPublishKind =
+	| "feed"
+	| "reel"
+	| "story-imagem"
+	| "story-video"
+	| "carrossel";
+
+export type InstagramPublishMediaItem = {
+	type: "image" | "video";
+	url: string;
+	coverUrl?: string | null;
+};
+
 export type InstagramDmInput = {
 	igUserId: string;
 	accessToken: string;
@@ -134,6 +158,73 @@ export interface InstagramClient {
 		igUserId: string;
 		accessToken: string;
 	}): Promise<InstagramMediaItem[]>;
+	/** Assinaturas de webhook ativas na Meta (diagnóstico). */
+	getSubscribedApps(input: {
+		igUserId: string;
+		accessToken: string;
+	}): Promise<Array<Record<string, unknown>>>;
+	/** Publica o menu persistente do direct (messenger_profile). */
+	setPersistentMenu(input: {
+		igUserId: string;
+		accessToken: string;
+		items: InstagramMenuItem[];
+	}): Promise<void>;
+	/** Publica os ice breakers do direct (messenger_profile). */
+	setIceBreakers(input: {
+		igUserId: string;
+		accessToken: string;
+		items: InstagramIceBreaker[];
+	}): Promise<void>;
+	/** Lê menu/ice breakers publicados (diagnóstico). */
+	getMessengerProfile(input: {
+		igUserId: string;
+		accessToken: string;
+		fields: "persistent_menu" | "ice_breakers";
+	}): Promise<Array<Record<string, unknown>>>;
+	/** Remove menu ou ice breakers publicados. */
+	deleteMessengerProfile(input: {
+		igUserId: string;
+		accessToken: string;
+		fields: "persistent_menu" | "ice_breakers";
+	}): Promise<void>;
+	/** Cria o contêiner de mídia (feed/reel/story) p/ publicação. */
+	createMediaContainer(input: {
+		igUserId: string;
+		accessToken: string;
+		kind: Exclude<InstagramPublishKind, "carrossel">;
+		mediaUrl: string;
+		caption?: string | null;
+		coverUrl?: string | null;
+	}): Promise<{ containerId: string }>;
+	/** Cria um item do carrossel (contêiner filho). */
+	createCarouselItemContainer(input: {
+		igUserId: string;
+		accessToken: string;
+		item: InstagramPublishMediaItem;
+	}): Promise<{ containerId: string }>;
+	/** Cria o contêiner do carrossel a partir dos filhos. */
+	createCarouselContainer(input: {
+		igUserId: string;
+		accessToken: string;
+		childrenIds: string[];
+		caption?: string | null;
+	}): Promise<{ containerId: string }>;
+	/** Status do contêiner: IN_PROGRESS | FINISHED | ERROR | EXPIRED... */
+	getContainerStatus(input: {
+		containerId: string;
+		accessToken: string;
+	}): Promise<{ statusCode: string | null; status: string | null }>;
+	/** Publica um contêiner pronto; devolve o id da mídia publicada. */
+	publishContainer(input: {
+		igUserId: string;
+		accessToken: string;
+		containerId: string;
+	}): Promise<{ mediaId: string }>;
+	/** Permalink da mídia publicada. */
+	getPublishedMedia(input: {
+		mediaId: string;
+		accessToken: string;
+	}): Promise<{ permalink: string | null }>;
 }
 
 export function createInstagramClient(
@@ -534,6 +625,180 @@ export function createInstagramClient(
 							.filter((item): item is InstagramMediaItem => item != null)
 					: [];
 			return [...stories, ...media];
+		},
+
+		async getSubscribedApps(input) {
+			const result = await graphFetch<{
+				data?: Array<Record<string, unknown>>;
+			}>(
+				new URL(`${graphBase}/${input.igUserId}/subscribed_apps`),
+				input.accessToken,
+			);
+			return result.data ?? [];
+		},
+
+		async setPersistentMenu(input) {
+			await graphFetch(
+				new URL(`${graphBase}/${input.igUserId}/messenger_profile`),
+				input.accessToken,
+				{
+					method: "POST",
+					body: JSON.stringify({
+						platform: "instagram",
+						persistent_menu: [
+							{
+								locale: "default",
+								composer_input_disabled: false,
+								call_to_actions: input.items.map((item) =>
+									item.type === "web_url"
+										? {
+												type: "web_url",
+												title: item.title.slice(0, 30),
+												url: item.url,
+												webview_height_ratio: "full",
+											}
+										: {
+												type: "postback",
+												title: item.title.slice(0, 30),
+												payload: item.payload,
+											},
+								),
+							},
+						],
+					}),
+				},
+			);
+		},
+
+		async setIceBreakers(input) {
+			await graphFetch(
+				new URL(`${graphBase}/${input.igUserId}/messenger_profile`),
+				input.accessToken,
+				{
+					method: "POST",
+					body: JSON.stringify({
+						platform: "instagram",
+						ice_breakers: [
+							{
+								locale: "default",
+								call_to_actions: input.items.slice(0, 4).map((item) => ({
+									question: item.question.slice(0, 80),
+									payload: item.payload,
+								})),
+							},
+						],
+					}),
+				},
+			);
+		},
+
+		async getMessengerProfile(input) {
+			const url = new URL(`${graphBase}/${input.igUserId}/messenger_profile`);
+			url.searchParams.set("fields", input.fields);
+			const result = await graphFetch<{
+				data?: Array<Record<string, unknown>>;
+			}>(url, input.accessToken);
+			return result.data ?? [];
+		},
+
+		async deleteMessengerProfile(input) {
+			const url = new URL(`${graphBase}/${input.igUserId}/messenger_profile`);
+			url.searchParams.set("fields", JSON.stringify([input.fields]));
+			await graphFetch(url, input.accessToken, { method: "DELETE" });
+		},
+
+		async createMediaContainer(input) {
+			const body: Record<string, unknown> = {
+				caption: input.caption ?? "",
+			};
+			if (input.kind === "reel") {
+				body.media_type = "REELS";
+				body.video_url = input.mediaUrl;
+				body.share_to_feed = true;
+				if (input.coverUrl) body.cover_url = input.coverUrl;
+			} else if (input.kind === "story-video") {
+				body.media_type = "STORIES";
+				body.video_url = input.mediaUrl;
+			} else if (input.kind === "story-imagem") {
+				body.media_type = "STORIES";
+				body.image_url = input.mediaUrl;
+			} else {
+				body.image_url = input.mediaUrl;
+			}
+			const result = await graphFetch<{ id: string }>(
+				new URL(`${graphBase}/${input.igUserId}/media`),
+				input.accessToken,
+				{ method: "POST", body: JSON.stringify(body) },
+			);
+			return { containerId: String(result.id) };
+		},
+
+		async createCarouselItemContainer(input) {
+			const body: Record<string, unknown> = { is_carousel_item: true };
+			if (input.item.type === "video") {
+				body.media_type = "VIDEO";
+				body.video_url = input.item.url;
+				if (input.item.coverUrl) body.cover_url = input.item.coverUrl;
+			} else {
+				body.image_url = input.item.url;
+			}
+			const result = await graphFetch<{ id: string }>(
+				new URL(`${graphBase}/${input.igUserId}/media`),
+				input.accessToken,
+				{ method: "POST", body: JSON.stringify(body) },
+			);
+			return { containerId: String(result.id) };
+		},
+
+		async createCarouselContainer(input) {
+			const result = await graphFetch<{ id: string }>(
+				new URL(`${graphBase}/${input.igUserId}/media`),
+				input.accessToken,
+				{
+					method: "POST",
+					body: JSON.stringify({
+						media_type: "CAROUSEL",
+						children: input.childrenIds.join(","),
+						caption: input.caption ?? "",
+					}),
+				},
+			);
+			return { containerId: String(result.id) };
+		},
+
+		async getContainerStatus(input) {
+			const url = new URL(`${graphBase}/${input.containerId}`);
+			url.searchParams.set("fields", "id,status_code,status");
+			const result = await graphFetch<{
+				status_code?: string;
+				status?: string;
+			}>(url, input.accessToken);
+			return {
+				statusCode: result.status_code ?? null,
+				status: result.status ?? null,
+			};
+		},
+
+		async publishContainer(input) {
+			const result = await graphFetch<{ id: string }>(
+				new URL(`${graphBase}/${input.igUserId}/media_publish`),
+				input.accessToken,
+				{
+					method: "POST",
+					body: JSON.stringify({ creation_id: input.containerId }),
+				},
+			);
+			return { mediaId: String(result.id) };
+		},
+
+		async getPublishedMedia(input) {
+			const url = new URL(`${graphBase}/${input.mediaId}`);
+			url.searchParams.set("fields", "id,permalink,media_type,timestamp");
+			const result = await graphFetch<{ permalink?: string }>(
+				url,
+				input.accessToken,
+			);
+			return { permalink: result.permalink ?? null };
 		},
 	};
 }

@@ -326,6 +326,11 @@ export const flowExecutionLog = pgTable(
 		status: executionStatusEnum("status").default("running").notNull(),
 		error: text("error"),
 		nodeResults: jsonb("node_results").default("[]").notNull(),
+		/**
+		 * Variáveis iniciais da execução (ex.: dados do pedido do Getfy),
+		 * para reexecutar uma execução passada com os mesmos dados.
+		 */
+		variables: jsonb("variables").default("{}").notNull(),
 		startedAt: timestamp("started_at").defaultNow().notNull(),
 		completedAt: timestamp("completed_at"),
 	},

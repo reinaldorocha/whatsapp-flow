@@ -149,6 +149,93 @@ describe("tenantRouter invite acceptance", () => {
 	});
 });
 
+describe("tenantRouter invite acceptance with guest role", () => {
+	test("accepting an invite assigns the default guest role (viewer)", async () => {
+		const selects: unknown[][] = [
+			[makeCurrentUser()],
+			[
+				{
+					id: "invite-1",
+					email: "admin@example.com",
+					invitedByUserId: "owner-1",
+				},
+			],
+			[], // nenhuma atribuição RBAC existente
+			[{ id: "role-viewer" }], // papel viewer semeado
+			[], // auditoria: sem registro anterior
+		];
+		const inserts: Record<string, unknown>[] = [];
+		const db: Record<string, unknown> = {
+			select() {
+				const chain: Record<string, unknown> = {
+					from: () => chain,
+					where: () => chain,
+					orderBy: () => chain,
+					limit: () => Promise.resolve(selects.shift() ?? []),
+				};
+				return chain;
+			},
+			transaction(callback: (tx: unknown) => Promise<unknown>) {
+				return callback(db);
+			},
+			execute: () => Promise.resolve(),
+			update() {
+				const chain: Record<string, unknown> = {
+					set: () => chain,
+					where: () => chain,
+					returning: () =>
+						Promise.resolve([{ id: "invite-1", tenantId: "tenant-1" }]),
+					// biome-ignore lint/suspicious/noThenProperty: Drizzle query builders are awaitable.
+					then: (
+						resolve: (value: undefined) => unknown,
+						reject: (reason: unknown) => unknown,
+					) => Promise.resolve(undefined).then(resolve, reject),
+				};
+				return chain;
+			},
+			insert() {
+				return {
+					values(values: Record<string, unknown>) {
+						inserts.push(values);
+						return {
+							onConflictDoNothing: () => Promise.resolve(),
+							returning: () =>
+								Promise.resolve([
+									{
+										...values,
+										sequence: 1,
+										createdAt: new Date(),
+										previousHash: null,
+										entryHash: null,
+										hashAlgorithm: "sha256-v1",
+									},
+								]),
+						};
+					},
+				};
+			},
+		};
+		const caller = tenantRouter.createCaller({
+			auth: null,
+			session: makeSession(),
+			db,
+			requestIp: "127.0.0.1",
+			requestUserAgent: "bun-test",
+		} as never);
+
+		const result = await caller.acceptInvite({ token: "a".repeat(32) });
+		expect(result).toEqual({ success: true, tenantId: "tenant-1" });
+		// Membro criado E papel padrão de convidado atribuído.
+		expect(inserts).toContainEqual({ tenantId: "tenant-1", userId: "user-1" });
+		expect(inserts).toContainEqual({
+			tenantId: "tenant-1",
+			userId: "user-1",
+			roleId: "role-viewer",
+			assignedByUserId: "owner-1",
+		});
+	});
+});
+
 describe("tenantRouter access boundaries", () => {
 	test("does not let a global admin list another tenant's members", async () => {
 		await expectNotFound(

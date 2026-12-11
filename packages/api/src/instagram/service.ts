@@ -16,8 +16,14 @@ import {
 	type InstagramProfile,
 	type InstagramToken,
 } from "./client";
+import type { ContactPause } from "./pause";
+import { getActiveContactPause, isPauseActive } from "./pause";
 import {
-	instagramOptOutOrIn,
+	type InstagramAccountSettings,
+	loadInstagramSettings,
+	matchOptWord,
+} from "./settings";
+import {
 	matchesInstagramTrigger,
 	type ParsedInstagramEvent,
 	parseInstagramTriggerConfig,
@@ -105,6 +111,15 @@ export interface InstagramStore {
 		email?: string | null;
 		phone?: string | null;
 	}): Promise<{ unifiedContactId: string } | null>;
+	/**
+	 * Configurações da conta (fluxo padrão, opt-in/opt-out, menu).
+	 * Opcional para fakes antigos; a implementação Drizzle fornece.
+	 */
+	getAccountSettings?(
+		accountId: string,
+	): Promise<InstagramAccountSettings | null>;
+	/** Pausa humana ativa do contato unificado, se houver. */
+	getActivePause?(contactId: string): Promise<ContactPause | null>;
 }
 
 export function instagramContactJid(igsid: string) {
@@ -292,6 +307,27 @@ export async function processInstagramEvent(input: {
 	resumeSession: ResumeInstagramSessionFn;
 	/** Cliente Graph p/ enriquecer o contato (best effort); opcional. */
 	client?: InstagramClient;
+	/**
+	 * Registra a mensagem recebida na caixa de entrada do Instagram
+	 * (best effort). Sem isto, a conversa não aparece na caixa de entrada
+	 * e a janela de 24h não tem âncora — o servidor sempre injeta.
+	 */
+	recordInboundMessage?: (args: {
+		account: InstagramAccountRow;
+		event: ParsedInstagramEvent;
+		contactId: string;
+		username: string | null;
+	}) => Promise<void>;
+	/**
+	 * Envia a confirmação de opt-in/opt-out configurada (kind "sistema"
+	 * nas proteções de envio). Best effort: falha não muda o opt.
+	 */
+	sendSystemDm?: (args: {
+		account: InstagramAccountRow;
+		igsid: string;
+		contactId: string;
+		text: string;
+	}) => Promise<void>;
 }): Promise<ProcessInstagramEventResult> {
 	const row = await input.store.getEvent(input.eventId);
 	if (!row)
@@ -358,29 +394,135 @@ export async function processInstagramEvent(input: {
 		isFollower,
 	});
 
+	// Caixa de entrada do Instagram + âncora da janela de 24h (best effort).
+	if (input.recordInboundMessage && event.eventType !== "reacao") {
+		try {
+			await input.recordInboundMessage({
+				account,
+				event,
+				contactId: contactResult.contactId,
+				username,
+			});
+		} catch {
+			// registrar a conversa não pode travar a automação
+		}
+	}
+
+	const settings = input.store.getAccountSettings
+		? await input.store.getAccountSettings(account.id)
+		: null;
+
+	const buildVariables = (flowRow: FlowRow): Record<string, string> => ({
+		canal: "instagram",
+		username: username ?? "",
+		nome: profileName ?? username ?? "",
+		primeiro_nome: (profileName ?? username ?? "").split(" ")[0] ?? "",
+		igsid: event.igsid as string,
+		instagram_user_id: event.igsid as string,
+		comentario: event.eventType === "comentario" ? event.text : "",
+		mensagem: event.text,
+		comment_id: event.commentId ?? "",
+		media_id: event.mediaId ?? "",
+		profile_url: username ? `https://www.instagram.com/${username}` : "",
+		automation_name: flowRow.name,
+		// Aliases do UaiFlow e perfil da conta conectada (portão de seguidor).
+		name: profileName ?? username ?? "",
+		first_name: (profileName ?? username ?? "").split(" ")[0] ?? "",
+		conta_username: account.username,
+		perfil_conta_url: `https://www.instagram.com/${account.username}`,
+		// Contexto interno do canal (persiste em sessão/delay).
+		_ig_account_id: account.id,
+		_ig_user_id: account.igUserId,
+		_ig_igsid: event.igsid as string,
+		_ig_comment_id: event.commentId ?? "",
+		_ig_message_id: event.messageId ?? "",
+		_ig_private_reply_used: "0",
+	});
+
+	const runOneFlow = async (flowRow: FlowRow) => {
+		const execution = await input.runFlow({
+			flowRow,
+			account,
+			event,
+			variables: buildVariables(flowRow),
+		});
+		await input.store.upsertContact({
+			account,
+			igsid: event.igsid as string,
+			username,
+			lastFlowId: flowRow.id,
+		});
+		return execution;
+	};
+
 	if (event.eventType === "reacao") {
 		return finish("processado", "Reação registrada, sem fluxo");
 	}
 
-	const opt = event.eventType === "dm" ? instagramOptOutOrIn(event.text) : null;
-	if (opt === "opt_out") {
+	// Opt-in/opt-out configuráveis por conta (palavras padrão + próprias).
+	// Vale mesmo com pausa humana ativa: pedir para parar sempre funciona.
+	const opt =
+		event.eventType === "dm" ? matchOptWord(event.text, settings) : null;
+	if (opt === "opt_out" || opt === "opt_in") {
+		const isOut = opt === "opt_out";
 		await input.store.setOptOut({
 			accountId: account.id,
 			igsid: event.igsid,
-			optOut: true,
+			optOut: isOut,
 		});
-		return finish("opt_out", "Contato pediu para parar de receber mensagens");
-	}
-	if (opt === "opt_in") {
-		await input.store.setOptOut({
-			accountId: account.id,
-			igsid: event.igsid,
-			optOut: false,
-		});
-		return finish("opt_in", "Contato voltou a aceitar mensagens");
+		const reply = isOut ? settings?.optOutReply : settings?.optInReply;
+		if (reply?.trim() && input.sendSystemDm) {
+			try {
+				await input.sendSystemDm({
+					account,
+					igsid: event.igsid,
+					contactId: contactResult.contactId,
+					text: reply.trim(),
+				});
+			} catch {
+				// confirmação é best effort; o opt já foi registrado
+			}
+		}
+		const optFlowId = isOut ? settings?.optOutFlowId : settings?.optInFlowId;
+		if (optFlowId) {
+			const flows = await input.store.listActiveInstagramFlows(
+				account.deviceId,
+			);
+			const optFlow = flows.find((flowRow) => flowRow.id === optFlowId);
+			if (optFlow) {
+				const execution = await runOneFlow(optFlow);
+				return finish(
+					opt,
+					isOut
+						? "Contato pediu para parar; fluxo de opt-out disparado"
+						: "Contato voltou a aceitar mensagens; fluxo de opt-in disparado",
+					{ flowId: optFlow.id, executionLogId: execution.logId },
+				);
+			}
+		}
+		return finish(
+			opt,
+			isOut
+				? "Contato pediu para parar de receber mensagens"
+				: "Contato voltou a aceitar mensagens",
+		);
 	}
 	if (contactResult.optOut) {
 		return finish("ignorado", "Contato em opt-out");
+	}
+
+	// Pausa humana: automação não retoma nem dispara enquanto durar.
+	// A mensagem já ficou registrada na caixa de entrada para o humano.
+	if (input.store.getActivePause) {
+		const pause = await input.store.getActivePause(contactResult.contactId);
+		if (isPauseActive(pause)) {
+			return finish(
+				"pausado",
+				pause?.reason
+					? `Automação pausada para este contato: ${pause.reason}`
+					: "Automação pausada para este contato (atendimento humano)",
+			);
+		}
 	}
 
 	// DM com sessão aguardando resposta retoma o fluxo antes da palavra-chave.
@@ -425,6 +567,23 @@ export async function processInstagramEvent(input: {
 		}
 		matched.push(flowRow);
 	}
+	// Fluxo padrão (boas-vindas): DM/toque em botão sem palavra-chave
+	// correspondente cai nele, se estiver ligado e ativo nesta conta.
+	let usedDefaultFlow = false;
+	if (
+		!matched.length &&
+		(event.eventType === "dm" || event.eventType === "postback") &&
+		settings?.defaultFlowEnabled &&
+		settings.defaultFlowId
+	) {
+		const defaultFlow = flows.find(
+			(flowRow) => flowRow.id === settings.defaultFlowId,
+		);
+		if (defaultFlow) {
+			matched.push(defaultFlow);
+			usedDefaultFlow = true;
+		}
+	}
 	if (!matched.length) {
 		return finish("sem_match", "Nenhum fluxo ativo combinou com o evento");
 	}
@@ -433,52 +592,19 @@ export async function processInstagramEvent(input: {
 	let firstLogId: string | undefined;
 	let firstError: string | undefined;
 	for (const flowRow of matched) {
-		const variables: Record<string, string> = {
-			canal: "instagram",
-			username: username ?? "",
-			nome: profileName ?? username ?? "",
-			primeiro_nome: (profileName ?? username ?? "").split(" ")[0] ?? "",
-			igsid: event.igsid,
-			instagram_user_id: event.igsid,
-			comentario: event.eventType === "comentario" ? event.text : "",
-			mensagem: event.text,
-			comment_id: event.commentId ?? "",
-			media_id: event.mediaId ?? "",
-			profile_url: username ? `https://www.instagram.com/${username}` : "",
-			automation_name: flowRow.name,
-			// Aliases do UaiFlow e perfil da conta conectada (portão de seguidor).
-			name: profileName ?? username ?? "",
-			first_name: (profileName ?? username ?? "").split(" ")[0] ?? "",
-			conta_username: account.username,
-			perfil_conta_url: `https://www.instagram.com/${account.username}`,
-			// Contexto interno do canal (persiste em sessão/delay).
-			_ig_account_id: account.id,
-			_ig_user_id: account.igUserId,
-			_ig_igsid: event.igsid,
-			_ig_comment_id: event.commentId ?? "",
-			_ig_message_id: event.messageId ?? "",
-			_ig_private_reply_used: "0",
-		};
-		const execution = await input.runFlow({
-			flowRow,
-			account,
-			event,
-			variables,
-		});
+		const execution = await runOneFlow(flowRow);
 		flowIds.push(flowRow.id);
 		firstLogId ??= execution.logId;
 		if (execution.status === "failed") firstError ??= execution.error;
-		await input.store.upsertContact({
-			account,
-			igsid: event.igsid,
-			username,
-			lastFlowId: flowRow.id,
-		});
 	}
 
 	await input.store.updateEvent(row.id, {
 		status: firstError && flowIds.length === 1 ? "erro" : "processado",
-		resultDetail: firstError ?? `${flowIds.length} fluxo(s) disparado(s)`,
+		resultDetail:
+			firstError ??
+			(usedDefaultFlow
+				? "Fluxo padrão (boas-vindas) disparado: DM sem palavra-chave"
+				: `${flowIds.length} fluxo(s) disparado(s)`),
 		accountId: account.id,
 		flowId: flowIds[0] ?? null,
 		executionLogId: firstLogId ?? null,
@@ -765,6 +891,12 @@ export function createInstagramStore(db: Db): InstagramStore {
 						lt(instagramAccount.tokenExpiresAt, before),
 					),
 				);
+		},
+		async getAccountSettings(accountId) {
+			return loadInstagramSettings(db, accountId);
+		},
+		async getActivePause(contactId) {
+			return getActiveContactPause(db, contactId);
 		},
 		async linkUnifiedContact(input) {
 			const [igContact] = await db

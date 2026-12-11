@@ -15,9 +15,11 @@ import { tenant } from "./tenant";
 /**
  * Integração com o checkout Getfy (webhooks de saída do Getfy).
  *
- * - `getfy_event_flow`: mapeamento configurável evento do Getfy → fluxo,
- *   por organização (tenant). Um fluxo por evento; evento sem linha (ou
- *   inativo) não dispara nada, mas o recebimento é registrado.
+ * - `getfy_event_flow`: regras evento do Getfy → fluxo, por organização
+ *   (tenant). Várias regras por evento (item 13), com filtro opcional por
+ *   produto/oferta (ID exato ou nome "contém") e prioridade; regra sem
+ *   filtro é o mapeamento clássico de 1 fluxo por evento. Evento sem
+ *   regra que case não dispara nada, mas o recebimento é registrado.
  * - `getfy_received_event`: registro de cada evento recebido, com chave de
  *   idempotência única por organização (`dedupe_key` = evento + id do
  *   pedido/assinatura/sessão). O mesmo pedido+evento recebido de novo não
@@ -35,6 +37,13 @@ export const getfyEventFlow = pgTable(
 		flowId: text("flow_id")
 			.notNull()
 			.references(() => flow.id, { onDelete: "cascade" }),
+		/** Filtros da regra (item 13); null = casa com qualquer um. */
+		productId: text("product_id"),
+		offerId: text("offer_id"),
+		productNameContains: text("product_name_contains"),
+		offerNameContains: text("offer_name_contains"),
+		/** Maior roda primeiro (ordem de disparo entre regras que casam). */
+		priority: integer("priority").default(0).notNull(),
 		isActive: boolean("is_active").default(true).notNull(),
 		createdAt: timestamp("created_at").defaultNow().notNull(),
 		updatedAt: timestamp("updated_at")
@@ -43,10 +52,7 @@ export const getfyEventFlow = pgTable(
 			.notNull(),
 	},
 	(table) => [
-		uniqueIndex("getfy_event_flow_tenant_event_unique_idx").on(
-			table.tenantId,
-			table.event,
-		),
+		index("getfy_event_flow_tenant_event_idx").on(table.tenantId, table.event),
 		index("getfy_event_flow_flow_idx").on(table.flowId),
 	],
 );

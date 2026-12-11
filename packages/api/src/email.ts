@@ -28,6 +28,10 @@ export type EmailMessage = {
 	subject: string;
 	text: string;
 	html?: string;
+	/** Cabeçalhos extras (ex.: List-Unsubscribe nas campanhas). */
+	headers?: Record<string, string>;
+	/** Nome de exibição do remetente (campanhas). */
+	fromName?: string;
 };
 
 export type SendEmailResult =
@@ -42,6 +46,7 @@ export type EmailTransport = {
 		subject: string;
 		text: string;
 		html?: string;
+		headers?: Record<string, string>;
 	}) => Promise<unknown>;
 };
 
@@ -264,6 +269,31 @@ ${appUrl}`;
 	return { subject, text, html };
 }
 
+export type SmtpConfigInput = {
+	host: string;
+	port: number;
+	secure: boolean;
+	user: string | null;
+	password: string | null;
+	fromAddress: string;
+};
+
+/**
+ * Envia com uma configuração SMTP explícita (usado pelo provedor separado
+ * de campanhas). Lança em caso de falha; quem chama trata.
+ */
+export async function sendEmailWithConfig(
+	config: SmtpConfigInput,
+	message: EmailMessage,
+	transportFactory?: EmailTransportFactory,
+) {
+	await sendEmailWithSmtpConfig(
+		{ source: "database", ...config },
+		message,
+		transportFactory,
+	);
+}
+
 async function sendEmailWithSmtpConfig(
 	config: ResolvedSmtpConfig,
 	message: EmailMessage,
@@ -282,11 +312,14 @@ async function sendEmailWithSmtpConfig(
 		: (await import("nodemailer")).createTransport(transportConfig);
 
 	await transport.sendMail({
-		from: config.fromAddress,
+		from: message.fromName
+			? `${message.fromName.replaceAll('"', "")} <${config.fromAddress}>`
+			: config.fromAddress,
 		to: message.to,
 		subject: message.subject,
 		text: message.text,
 		html: message.html,
+		...(message.headers ? { headers: message.headers } : {}),
 	});
 }
 

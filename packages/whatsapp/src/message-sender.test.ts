@@ -24,3 +24,73 @@ describe("poll sends", () => {
 		});
 	});
 });
+
+describe("blocos do ZapRei no Baileys (itens 14–16)", () => {
+	test("figurinha, cartão de contato e link com prévia (título configurado)", async () => {
+		const sendMessage = mock(() => Promise.resolve({ key: { id: "m1" } }));
+		const socket = { sendMessage } as never;
+		await sendWhatsAppMessage(socket, "5511999@s.whatsapp.net", {
+			type: "sticker",
+			url: "https://exemplo.com/fig.webp",
+		});
+		expect(sendMessage).toHaveBeenCalledWith("5511999@s.whatsapp.net", {
+			sticker: { url: "https://exemplo.com/fig.webp" },
+		});
+
+		await sendWhatsAppMessage(socket, "5511999@s.whatsapp.net", {
+			type: "contact-card",
+			displayName: "Suporte",
+			phone: "5586999990000",
+			vcard: "BEGIN:VCARD\nEND:VCARD",
+		});
+		expect(sendMessage).toHaveBeenCalledWith("5511999@s.whatsapp.net", {
+			contacts: {
+				displayName: "Suporte",
+				contacts: [{ vcard: "BEGIN:VCARD\nEND:VCARD" }],
+			},
+		});
+
+		await sendWhatsAppMessage(socket, "5511999@s.whatsapp.net", {
+			type: "link-preview",
+			text: "Veja:\nhttps://exemplo.com",
+			url: "https://exemplo.com",
+			title: "Exemplo",
+			description: "Descrição",
+		});
+		expect(sendMessage).toHaveBeenCalledWith("5511999@s.whatsapp.net", {
+			text: "Veja:\nhttps://exemplo.com",
+			linkPreview: {
+				"canonical-url": "https://exemplo.com",
+				"matched-text": "https://exemplo.com",
+				title: "Exemplo",
+				description: "Descrição",
+			},
+		});
+	});
+
+	test("botões copiar/link degradam para texto + código separado", async () => {
+		const calls: unknown[] = [];
+		const sendMessage = mock((_jid: string, content: unknown) => {
+			calls.push(content);
+			return Promise.resolve({ key: { id: "m" } });
+		});
+		await sendWhatsAppMessage(
+			{ sendMessage } as never,
+			"120207123456789012@g.us",
+			{
+				type: "cta-buttons",
+				bodyText: "Pague o Pix",
+				buttons: [
+					{ kind: "copiar", label: "Copiar código PIX", value: "CODIGO" },
+					{ kind: "link", label: "Acessar", value: "https://exemplo.com" },
+				],
+				fallbackText: "Pague o Pix\n\nAcessar: https://exemplo.com",
+				copyCodes: ["CODIGO"],
+			},
+		);
+		expect(calls).toEqual([
+			{ text: "Pague o Pix\n\nAcessar: https://exemplo.com" },
+			{ text: "CODIGO" },
+		]);
+	});
+});

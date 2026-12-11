@@ -206,6 +206,13 @@ export async function sendMetaDeviceMessage(
 		...(message.type === "poll"
 			? { deliveryMode: "text_fallback" as const }
 			: {}),
+		...(message.type === "cta-buttons"
+			? {
+					ctaMode: (message.buttons.some((b) => b.kind === "link")
+						? "nativo_link"
+						: "texto") as "nativo_link" | "texto",
+				}
+			: {}),
 		raw: response,
 	};
 }

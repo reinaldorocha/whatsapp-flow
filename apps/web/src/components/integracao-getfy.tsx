@@ -6,7 +6,8 @@ import {
 	NativeSelect,
 	NativeSelectOption,
 } from "@whatsapp-flow/ui/components/native-select";
-import { Copy } from "lucide-react";
+import { Copy, Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { useTRPC } from "@/utils/trpc";
 
@@ -47,6 +48,45 @@ export function IntegracaoGetfy({
 		}),
 	);
 
+	// Regras adicionais com filtro por produto/oferta (item 13).
+	const { data: rules = [], refetch: refetchRules } = useSuspenseQuery(
+		trpc.getfy.listRules.queryOptions({ tenantId }),
+	);
+	const addRuleMut = useMutation(
+		trpc.getfy.addRule.mutationOptions({
+			onSuccess: () => {
+				toast.success("Regra do Getfy adicionada");
+				refetchRules();
+			},
+			onError: (error) => toast.error(error.message),
+		}),
+	);
+	const removeRuleMut = useMutation(
+		trpc.getfy.removeRule.mutationOptions({
+			onSuccess: () => {
+				toast.success("Regra do Getfy removida");
+				refetchRules();
+			},
+			onError: (error) => toast.error(error.message),
+		}),
+	);
+	const [novaRegra, setNovaRegra] = useState({
+		event: "pix_gerado" as (typeof mappings)[number]["event"],
+		flowId: "",
+		productNameContains: "",
+		offerNameContains: "",
+		productId: "",
+		offerId: "",
+		priority: "0",
+	});
+	const regrasFiltradas = rules.filter(
+		(rule) =>
+			rule.productId ||
+			rule.offerId ||
+			rule.productNameContains ||
+			rule.offerNameContains,
+	);
+
 	const endpointPath = `/api/integracoes/getfy/${tenantId}/webhook`;
 	const endpointUrl =
 		typeof window !== "undefined"
@@ -63,7 +103,10 @@ export function IntegracaoGetfy({
 					dispara. Se o webhook do Getfy tiver token, ele deve ser o mesmo valor
 					da variável GETFY_WEBHOOK_TOKEN do servidor. Variáveis nos blocos:{" "}
 					{"{{orderId}}"}, {"{{nome}}"}, {"{{email}}"}, {"{{telefone}}"},{" "}
-					{"{{produto}}"}, {"{{valor_formatado}}"}, {"{{pix_copia_e_cola}}"}.
+					{"{{produto}}"}, {"{{valor_formatado}}"}, {"{{pix_copia_e_cola}}"},{" "}
+					{"{{checkout_url}}"} e {"{{link_acesso}}"} (envio de acesso, sem
+					senha). Carrinho abandonado sem telefone dispara o fluxo só por
+					e-mail.
 				</p>
 			</div>
 			<div className="flex items-center gap-2">
@@ -126,6 +169,154 @@ export function IntegracaoGetfy({
 						</NativeSelect>
 					</div>
 				))}
+			</div>
+
+			<div className="flex flex-col gap-2 rounded-md border border-dashed p-3">
+				<div>
+					<h3 className="font-medium text-xs">
+						Regras por produto/oferta (vários fluxos por evento)
+					</h3>
+					<p className="text-[11px] text-muted-foreground">
+						Além do fluxo geral de cada evento acima, adicione regras que só
+						disparam para um produto/oferta específico. Todas as regras que
+						casarem disparam (maior prioridade primeiro).
+					</p>
+				</div>
+				{regrasFiltradas.map((rule) => (
+					<div
+						key={rule.id}
+						className="flex flex-wrap items-center gap-2 text-[11px]"
+					>
+						<Badge variant="outline" className="h-4 px-1 text-[9px]">
+							{rule.event}
+						</Badge>
+						<span>
+							→ {rule.flowName}
+							{rule.productNameContains
+								? ` · produto contém "${rule.productNameContains}"`
+								: ""}
+							{rule.offerNameContains
+								? ` · oferta contém "${rule.offerNameContains}"`
+								: ""}
+							{rule.productId ? ` · produto ${rule.productId}` : ""}
+							{rule.offerId ? ` · oferta ${rule.offerId}` : ""}
+							{rule.priority !== 0 ? ` · prioridade ${rule.priority}` : ""}
+						</span>
+						<Button
+							size="sm"
+							variant="ghost"
+							className="h-6 px-1 text-[11px] text-destructive"
+							disabled={removeRuleMut.isPending}
+							onClick={() =>
+								removeRuleMut.mutate({ tenantId, ruleId: rule.id })
+							}
+						>
+							<Trash2 className="size-3" /> Remover
+						</Button>
+					</div>
+				))}
+				<div className="flex flex-wrap items-center gap-2">
+					<NativeSelect
+						aria-label="Evento da nova regra"
+						className="h-8 w-44 text-xs"
+						value={novaRegra.event}
+						onChange={(event) =>
+							setNovaRegra({
+								...novaRegra,
+								event: event.target.value as typeof novaRegra.event,
+							})
+						}
+					>
+						{mappings.map((mapping) => (
+							<NativeSelectOption key={mapping.event} value={mapping.event}>
+								{mapping.label}
+							</NativeSelectOption>
+						))}
+					</NativeSelect>
+					<NativeSelect
+						aria-label="Fluxo da nova regra"
+						className="h-8 w-44 text-xs"
+						value={novaRegra.flowId}
+						onChange={(event) =>
+							setNovaRegra({ ...novaRegra, flowId: event.target.value })
+						}
+					>
+						<NativeSelectOption value="">Escolha o fluxo</NativeSelectOption>
+						{flows.map((flow) => (
+							<NativeSelectOption key={flow.id} value={flow.id}>
+								{flow.name}
+							</NativeSelectOption>
+						))}
+					</NativeSelect>
+					<Input
+						className="h-8 w-40 text-xs"
+						placeholder="Produto contém..."
+						value={novaRegra.productNameContains}
+						onChange={(event) =>
+							setNovaRegra({
+								...novaRegra,
+								productNameContains: event.target.value,
+							})
+						}
+					/>
+					<Input
+						className="h-8 w-40 text-xs"
+						placeholder="Oferta contém..."
+						value={novaRegra.offerNameContains}
+						onChange={(event) =>
+							setNovaRegra({
+								...novaRegra,
+								offerNameContains: event.target.value,
+							})
+						}
+					/>
+					<Input
+						className="h-8 w-32 text-xs"
+						placeholder="ID do produto"
+						value={novaRegra.productId}
+						onChange={(event) =>
+							setNovaRegra({ ...novaRegra, productId: event.target.value })
+						}
+					/>
+					<Input
+						className="h-8 w-28 text-xs"
+						placeholder="ID da oferta"
+						value={novaRegra.offerId}
+						onChange={(event) =>
+							setNovaRegra({ ...novaRegra, offerId: event.target.value })
+						}
+					/>
+					<Input
+						className="h-8 w-24 text-xs"
+						placeholder="Prioridade"
+						inputMode="numeric"
+						value={novaRegra.priority}
+						onChange={(event) =>
+							setNovaRegra({ ...novaRegra, priority: event.target.value })
+						}
+					/>
+					<Button
+						size="sm"
+						className="h-8 gap-1 text-xs"
+						disabled={!novaRegra.flowId || addRuleMut.isPending}
+						onClick={() =>
+							addRuleMut.mutate({
+								tenantId,
+								event: novaRegra.event,
+								flowId: novaRegra.flowId,
+								productNameContains:
+									novaRegra.productNameContains.trim() || undefined,
+								offerNameContains:
+									novaRegra.offerNameContains.trim() || undefined,
+								productId: novaRegra.productId.trim() || undefined,
+								offerId: novaRegra.offerId.trim() || undefined,
+								priority: Number(novaRegra.priority) || 0,
+							})
+						}
+					>
+						<Plus className="size-3.5" /> Adicionar regra
+					</Button>
+				</div>
 			</div>
 
 			{recentEvents.length > 0 ? (

@@ -8,6 +8,10 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { useActiveOrganization } from "@/components/active-organization";
+import {
+	InstagramAccountExtras,
+	InstagramOrganizationExtras,
+} from "@/components/instagram-extras";
 import { useTRPC } from "@/utils/trpc";
 
 export const Route = createFileRoute("/dashboard/$organizationSlug/instagram")({
@@ -42,6 +46,7 @@ const EVENT_STATUS_LABELS: Record<string, string> = {
 	sem_match: "Sem fluxo correspondente",
 	sessao_retomada: "Resposta retomou o fluxo",
 	opt_out: "Opt-out",
+	pausado: "Automação pausada (atendimento humano)",
 	opt_in: "Opt-in",
 	ignorado: "Ignorado",
 	sem_conta: "Sem conta conectada",
@@ -299,7 +304,16 @@ function InstagramPage() {
 				</h1>
 				<p className="text-muted-foreground text-sm">
 					Automações de comentário, DM e story no mesmo editor de fluxos do
-					WhatsApp, com contatos e tags unificados.
+					WhatsApp, com contatos e tags unificados. Conversas e resposta manual
+					ficam no{" "}
+					<Link
+						to="/dashboard/$organizationSlug/instagram-inbox"
+						params={{ organizationSlug: organization.slug }}
+						className="underline underline-offset-2"
+					>
+						Direct do Instagram
+					</Link>
+					.
 				</p>
 			</div>
 
@@ -392,10 +406,17 @@ function InstagramPage() {
 								accountId={account.id}
 								organizationSlug={organization.slug}
 							/>
+							<InstagramAccountExtras
+								tenantId={organization.id}
+								accountId={account.id}
+								organizationSlug={organization.slug}
+							/>
 						</div>
 					))
 				)}
 			</section>
+
+			<InstagramOrganizationExtras tenantId={organization.id} />
 
 			<section className="flex flex-col gap-3 rounded-lg border p-4">
 				<h2 className="font-semibold text-sm">Configuração na Meta</h2>

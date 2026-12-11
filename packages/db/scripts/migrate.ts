@@ -10,9 +10,14 @@ const applicationTables = [
 	"audit_log",
 	"auth_provider_setting",
 	"baileys_message_content",
+	"campaign",
+	"campaign_email_setting",
+	"campaign_opt_out",
+	"campaign_recipient",
 	"channel",
 	"chat_group",
 	"contact",
+	"contact_automation_pause",
 	"contact_tag",
 	"device",
 	"device_access_grant",
@@ -31,6 +36,9 @@ const applicationTables = [
 	"group_tag",
 	"inbox_message",
 	"instagram_account",
+	"instagram_account_settings",
+	"instagram_public_page_settings",
+	"instagram_publication",
 	"instagram_contact",
 	"instagram_event",
 	"inbox_thread",
@@ -78,6 +86,12 @@ const getfyMigrationIndex = migrationJournal.entries.findIndex(
 const instagramMigrationIndex = migrationJournal.entries.findIndex(
 	({ tag }) => tag === "0007_instagram",
 );
+const instagramExtrasMigrationIndex = migrationJournal.entries.findIndex(
+	({ tag }) => tag === "0008_instagram_extras",
+);
+const campaignMigrationIndex = migrationJournal.entries.findIndex(
+	({ tag }) => tag === "0010_campanhas",
+);
 
 if (tenantSharingMigrationIndex === -1) {
 	throw new Error(
@@ -110,6 +124,14 @@ const applicationTableMigrationIndexes: Partial<
 	instagram_account: instagramMigrationIndex,
 	instagram_contact: instagramMigrationIndex,
 	instagram_event: instagramMigrationIndex,
+	contact_automation_pause: instagramExtrasMigrationIndex,
+	instagram_account_settings: instagramExtrasMigrationIndex,
+	instagram_public_page_settings: instagramExtrasMigrationIndex,
+	instagram_publication: instagramExtrasMigrationIndex,
+	campaign: campaignMigrationIndex,
+	campaign_email_setting: campaignMigrationIndex,
+	campaign_opt_out: campaignMigrationIndex,
+	campaign_recipient: campaignMigrationIndex,
 };
 
 export type MigrationLedgerEntry = {

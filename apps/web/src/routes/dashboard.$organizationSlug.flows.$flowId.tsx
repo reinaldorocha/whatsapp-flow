@@ -69,6 +69,7 @@ import {
 	resetNodeIdCounter,
 } from "@/components/flow-nodes";
 import { NodeConfigPanel } from "@/components/node-config-panel";
+import { SimuladorFluxoZap } from "@/components/simulador-fluxo-zap";
 import { useEditorStore } from "@/stores/editor-store";
 import { useTRPC } from "@/utils/trpc";
 
@@ -1005,6 +1006,7 @@ function FlowEditor() {
 					>
 						<Redo2 className="size-3.5" />
 					</Button>
+					<SimuladorFluxoZap nodes={nodes} edges={edges} />
 					<DeployDialog
 						flowId={flowId}
 						flowName={flow.name}

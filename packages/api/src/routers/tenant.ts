@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { TRPCError } from "@trpc/server";
+import { assignDefaultGuestRole } from "@whatsapp-flow/db/organization-rbac";
 import { user } from "@whatsapp-flow/db/schema/auth";
 import {
 	device,
@@ -319,6 +320,7 @@ export const tenantRouter = router({
 				.select({
 					id: tenantInvitation.id,
 					email: tenantInvitation.email,
+					invitedByUserId: tenantInvitation.invitedByUserId,
 				})
 				.from(tenantInvitation)
 				.where(eq(tenantInvitation.tokenHash, tokenHash))
@@ -367,7 +369,15 @@ export const tenantRouter = router({
 						userId: ctx.currentUser.id,
 					})
 					.onConflictDoNothing();
-				return acceptedInvite;
+				// Convidado nasce com papel padrão (viewer); sem atribuição
+				// RBAC ele recebia 403 nas rotas da organização.
+				const guestRole = await assignDefaultGuestRole(
+					tx,
+					acceptedInvite.tenantId,
+					ctx.currentUser.id,
+					invite.invitedByUserId,
+				);
+				return { ...acceptedInvite, guestRole };
 			});
 			if (!acceptedInvite) {
 				throw new TRPCError({ code: "NOT_FOUND", message: "Invite not found" });
@@ -378,7 +388,11 @@ export const tenantRouter = router({
 				targetType: "tenant_member",
 				targetId: ctx.currentUser.id,
 				targetDisplay: ctx.currentUser.email,
-				after: { tenantId: acceptedInvite.tenantId, role: "member" },
+				after: {
+					tenantId: acceptedInvite.tenantId,
+					role: "member",
+					guestRole: acceptedInvite.guestRole,
+				},
 			});
 			return { success: true, tenantId: acceptedInvite.tenantId };
 		}),

@@ -19,6 +19,7 @@ const {
 	readMediaBody,
 	MetaMediaDownloadError,
 	sendMetaMessage,
+	buildMetaCtaPayloads,
 } = await import("./client");
 
 const credentials = { accessToken: "token", phoneNumberId: "phone-id" };
@@ -217,5 +218,55 @@ describe("Meta Graph client", () => {
 		];
 		expect(request.headers).toEqual({ Authorization: "Bearer token" });
 		expect(request.redirect).toBe("manual");
+	});
+});
+
+describe("botões copiar/link na Cloud API (item 14)", () => {
+	test("link vira cta_url nativo; código de copiar vai como texto separado", () => {
+		const payloads = buildMetaCtaPayloads("5511999990000@s.whatsapp.net", {
+			type: "cta-buttons",
+			bodyText: "Acesso liberado!",
+			footerText: "Bons estudos",
+			buttons: [
+				{
+					kind: "link",
+					label: "Acessar agora",
+					value: "https://exemplo.com/m",
+				},
+				{ kind: "copiar", label: "Copiar código PIX", value: "CODIGO" },
+			],
+			fallbackText: "Acesso liberado!",
+			copyCodes: ["CODIGO"],
+		});
+		expect(payloads).toHaveLength(2);
+		expect(payloads[0]).toMatchObject({
+			type: "interactive",
+			interactive: {
+				type: "cta_url",
+				body: { text: "Acesso liberado!" },
+				action: {
+					name: "cta_url",
+					parameters: {
+						display_text: "Acessar agora",
+						url: "https://exemplo.com/m",
+					},
+				},
+			},
+		});
+		expect(payloads[1]).toMatchObject({
+			type: "text",
+			text: { body: "CODIGO" },
+		});
+	});
+
+	test("só copiar: corpo em texto + código separado", () => {
+		const payloads = buildMetaCtaPayloads("5511999990000", {
+			type: "cta-buttons",
+			bodyText: "Pague o Pix",
+			buttons: [{ kind: "copiar", label: "Copiar", value: "CODIGO" }],
+			fallbackText: "Pague o Pix (código na próxima mensagem)",
+			copyCodes: ["CODIGO"],
+		});
+		expect(payloads.map((p) => p.type)).toEqual(["text", "text"]);
 	});
 });

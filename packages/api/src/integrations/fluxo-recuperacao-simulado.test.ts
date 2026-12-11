@@ -200,8 +200,12 @@ function criarMundoSimulado() {
 			eventosReivindicados.add(parsed.dedupeKey);
 			return { outcome: "novo", receivedEventId: `evt-${++seq}` };
 		},
-		async findMapping(_tenantId, event) {
-			return mappings[event] ?? null;
+		async findMappings(_tenantId, event) {
+			const mapping = mappings[event];
+			return mapping ? [mapping] : [];
+		},
+		async upsertEmailContact() {
+			return "contato-email";
 		},
 		async upsertContact({ telefone, nome, email }) {
 			const contato = garantirContato(telefone);

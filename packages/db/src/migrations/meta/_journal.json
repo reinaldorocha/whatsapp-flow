@@ -57,6 +57,27 @@
 			"when": 1797014554332,
 			"tag": "0007_instagram",
 			"breakpoints": true
+		},
+		{
+			"idx": 8,
+			"version": "7",
+			"when": 1797021106724,
+			"tag": "0008_instagram_extras",
+			"breakpoints": true
+		},
+		{
+			"idx": 9,
+			"version": "7",
+			"when": 1797021107724,
+			"tag": "0009_zaprei_getfy_varios_fluxos",
+			"breakpoints": true
+		},
+		{
+			"idx": 10,
+			"version": "7",
+			"when": 1797021108724,
+			"tag": "0010_campanhas",
+			"breakpoints": true
 		}
 	]
 }

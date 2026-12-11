@@ -9,6 +9,8 @@ import {
 	sendDeviceMessage,
 } from "@whatsapp-flow/whatsapp";
 import { and, eq, lte } from "drizzle-orm";
+import { createGuardedInstagramClient } from "../instagram/guard";
+import { getActivePauseForFlowContact } from "../instagram/pause";
 import {
 	createInstagramClientFromEnv,
 	createInstagramStore,
@@ -324,6 +326,17 @@ export async function processFlowWaitWarningJob(
 		incomingText: input.incomingText,
 		variables: input.variables,
 	});
+	// Pausa humana: aviso de espera também não sai durante a pausa.
+	if (
+		await getActivePauseForFlowContact(db, {
+			deviceId: input.deviceId,
+			contactKey: input.contactKey,
+			contactNumber: input.contactNumber,
+			replyJid: input.replyJid,
+		})
+	) {
+		return;
+	}
 	const variables = input.variables as Record<string, string>;
 	if (variables.canal === "instagram" && variables._ig_account_id) {
 		const account = await createInstagramStore(db).findAccountById(
@@ -331,7 +344,14 @@ export async function processFlowWaitWarningJob(
 		);
 		const accessToken = account ? decryptInstagramToken(account) : null;
 		if (!account || !accessToken || !variables._ig_igsid) return;
-		await createInstagramClientFromEnv().sendDirectMessage({
+		await createGuardedInstagramClient({
+			db,
+			base: createInstagramClientFromEnv(),
+			accountId: account.id,
+			deviceId: input.deviceId,
+			igsid: variables._ig_igsid,
+			kind: "automacao",
+		}).sendDirectMessage({
 			igUserId: account.igUserId,
 			recipientId: variables._ig_igsid,
 			accessToken,

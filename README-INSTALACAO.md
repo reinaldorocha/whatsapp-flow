@@ -100,8 +100,11 @@ docker compose logs -f server   # acompanhar logs (Ctrl+C sai)
 
 ## 4. HTTPS com proxy reverso
 
-Painel e API ficam no **mesmo domínio**: o proxy manda `/api/*` e `/trpc/*`
-para o servidor (3000) e o resto para o painel (3001).
+Painel e API ficam no **mesmo domínio**: o proxy manda `/api/*`, `/trpc/*`
+e as páginas públicas `/privacidade/*` e `/exclusao-de-dados/*` (exigidas
+pela Meta para o app do Instagram, servidas pelo servidor) para o servidor
+(3000) e o resto para o painel (3001). O descadastro de campanhas de
+e-mail (`/api/campanhas/descadastrar`) já cai no `/api/*`.
 
 ### Opção A — Caddy (recomendado: HTTPS automático)
 
@@ -109,7 +112,7 @@ Instale o Caddy e coloque no `/etc/caddy/Caddyfile`:
 
 ```caddyfile
 crm.seudominio.com.br {
-	@api path /api/* /trpc/*
+	@api path /api/* /trpc/* /privacidade/* /exclusao-de-dados/*
 	handle @api {
 		reverse_proxy 127.0.0.1:3000
 	}
@@ -140,6 +143,13 @@ server {
         proxy_buffering off;
         proxy_read_timeout 3600s;
     }
+    location ~ ^/(privacidade|exclusao-de-dados)/ {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
     location /trpc/ {
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Host $host;
@@ -159,7 +169,7 @@ server {
 
 Depois: `sudo certbot --nginx -d crm.seudominio.com.br` (instala o HTTPS e
 redireciona o HTTP). Com Traefik, a ideia é a mesma: um router para
-`PathPrefix(/api) || PathPrefix(/trpc)` → porta 3000 e outro para o resto →
+`PathPrefix(/api) || PathPrefix(/trpc) || PathPrefix(/privacidade) || PathPrefix(/exclusao-de-dados)` → porta 3000 e outro para o resto →
 porta 3001, com o certificado Let's Encrypt do Traefik.
 
 Abra `https://crm.seudominio.com.br` — a tela de login deve aparecer.
@@ -265,6 +275,17 @@ De volta em **Webhooks → Integração Getfy**, escolha:
 - **Pix gerado** → fluxo “Recuperação Pix”
 - **Pedido pago** → fluxo “Pedido pago”
 
+Além do mapeamento simples (um fluxo por evento), a mesma tela tem
+**Regras por produto/oferta**: vários fluxos por evento, com filtro por
+produto/oferta (ID ou trecho do nome) e prioridade — todas as regras que
+casam disparam. O carrinho abandonado dispara no WhatsApp quando o Getfy
+manda o telefone da sessão (patch na branch `crm-unico-carrinho-telefone`
+do Getfy); sem telefone, o fluxo roda só por e-mail (blocos de WhatsApp
+para o cliente são ignorados). Variáveis novas nos fluxos:
+`{{link_acesso}}` (evento de envio de acesso, sem senha), `{{produto_id}}`
+e `{{oferta_id}}`. Detalhes em
+[docs/INTEGRACAO-GETFY-E-CSV.md](docs/INTEGRACAO-GETFY-E-CSV.md).
+
 Teste de verdade: faça uma compra de teste no seu checkout gerando um Pix
 (sem pagar) e confira em **Webhooks** os últimos eventos recebidos, o
 contato criado em **Contatos** com as tags, e o lembrete chegando depois da
@@ -283,6 +304,16 @@ e o webhook `https://crm.seudominio.com.br/api/instagram/webhook`, preencha
 Passo a passo completo, permissões, janela de 24h e revisão do app:
 [docs/INSTAGRAM.md](docs/INSTAGRAM.md).
 
+Na tela do Instagram também ficam: fluxo padrão e palavras de
+parar/voltar configuráveis, caixa de entrada do Direct (menu **Direct do
+Instagram**, com pausa humana da automação por contato), modelos prontos,
+menu persistente/ice breakers, diagnóstico da conexão em um clique,
+publicação de conteúdo (feed/reel/story/carrossel por URL pública, com
+agendamento), exportar/importar fluxo em JSON e as URLs públicas de
+privacidade/exclusão de dados para o App Review
+(`https://crm.seudominio.com.br/privacidade/<organização>` e
+`.../exclusao-de-dados/<organização>` — lembre do proxy na seção 4).
+
 ## 9. Importar contatos por CSV
 
 Menu **Contatos → Importar CSV**: escolha o dispositivo, envie o arquivo ou
@@ -299,6 +330,20 @@ Quem já existe (mesmo telefone) é atualizado, nunca duplicado. Detalhes no
 
 > Importar contato não é permissão para spam: dispare só para quem tem
 > relação com você, senão o número cai (ver aviso de banimento no topo).
+
+## 9.1 Campanhas (WhatsApp e e-mail)
+
+Menu **Campanhas**: disparo para lista, tag ou segmento (incluindo
+produto comprado via Getfy), com agendamento, progresso e relatório por
+destinatário. As proteções são obrigatórias e não dá para desligar o
+essencial: intervalo aleatório entre mensagens, teto diário que cresce
+aos poucos, opt-out nos dois canais (quem responde **PARAR** no WhatsApp
+sai das próximas; e-mail leva link de descadastro) e, por padrão, só
+contatos com relação prévia. Campanha de e-mail pede um provedor/subdomínio
+separado (configurado na própria tela de Campanhas) para não queimar a
+reputação do e-mail transacional. Guia completo e avisos de risco de
+banimento: [docs/CAMPANHAS.md](docs/CAMPANHAS.md). Comece com número de
+teste e lista pequena.
 
 ## 10. Backup, atualização e operação
 

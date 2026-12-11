@@ -31,12 +31,14 @@ import {
 	Reply,
 	Send,
 	Shuffle,
+	Sticker,
 	StopCircle,
 	Tag,
 	Tags,
 	TagX,
 	ThumbsUp,
 	Trash2,
+	UserRound,
 	Variable,
 	Video,
 	Webhook,
@@ -86,7 +88,17 @@ export interface TriggerNodeData {
 	tagNames?: string[];
 }
 
-export interface MessageNodeData {
+export type RecipientType = "contato" | "grupo" | "numero";
+
+export interface RecipientFields {
+	/** Destinatário do bloco: cliente, grupo do WhatsApp ou número fixo. */
+	recipientType?: RecipientType;
+	groupJid?: string;
+	groupName?: string;
+	targetNumber?: string;
+}
+
+export interface MessageNodeData extends RecipientFields {
 	id: string;
 	nodeType:
 		| "send-text"
@@ -96,7 +108,10 @@ export interface MessageNodeData {
 		| "send-document"
 		| "send-location"
 		| "send-reaction"
-		| "send-template";
+		| "send-template"
+		| "send-sticker"
+		| "send-contact-card"
+		| "send-link-preview";
 	label: string;
 	category: "message" | "media";
 	text?: string;
@@ -110,6 +125,15 @@ export interface MessageNodeData {
 	templateName?: string;
 	languageCode?: string;
 	templateBodyParams?: string[];
+	/** Cartão de contato. */
+	contactName?: string;
+	contactPhone?: string;
+	contactOrganization?: string;
+	contactEmail?: string;
+	/** Link com prévia. */
+	linkUrl?: string;
+	linkTitle?: string;
+	linkDescription?: string;
 }
 
 export type WaitForReplyWarning = {
@@ -118,9 +142,21 @@ export type WaitForReplyWarning = {
 	message: string;
 };
 
-export interface InteractiveNodeData {
+export interface InteractiveNodeData extends RecipientFields {
 	id: string;
-	nodeType: "send-button" | "send-list" | "send-quick-reply" | "send-poll";
+	nodeType:
+		| "send-button"
+		| "send-list"
+		| "send-quick-reply"
+		| "send-poll"
+		| "send-cta-buttons";
+	/** Botões copiar código / abrir link (send-cta-buttons). */
+	ctaButtons?: {
+		id: string;
+		kind: "copiar" | "link";
+		label: string;
+		value: string;
+	}[];
 	label: string;
 	category: "interactive";
 	bodyText?: string;
@@ -1083,6 +1119,104 @@ export function IgConnectFlowNode({ data, selected }: NodeProps) {
 	);
 }
 
+// Blocos do ZapRei (itens 14–16)
+function recipientSummary(d: RecipientFields): string | null {
+	if (d.recipientType === "grupo")
+		return `→ grupo ${d.groupName || d.groupJid || "(escolher)"}`;
+	if (d.recipientType === "numero")
+		return `→ número ${d.targetNumber || "(informar)"}`;
+	return null;
+}
+
+export function SendCtaButtonsNode({ data, selected }: NodeProps) {
+	const d = data as unknown as InteractiveNodeData;
+	const buttons = d.ctaButtons ?? [];
+	return (
+		<BaseFlowNode
+			data={d}
+			selected={selected}
+			icon={MousePointerClick}
+			category="interactive"
+		>
+			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+				{buttons.length
+					? buttons
+							.map(
+								(b) =>
+									`[${b.label || (b.kind === "copiar" ? "Copiar" : "Link")}]`,
+							)
+							.join(" ")
+					: "Defina os botões no painel"}
+			</span>
+			{recipientSummary(d) && (
+				<span className="text-[10px] text-muted-foreground">
+					{recipientSummary(d)}
+				</span>
+			)}
+		</BaseFlowNode>
+	);
+}
+
+export function SendStickerNode({ data, selected }: NodeProps) {
+	const d = data as unknown as MessageNodeData;
+	return (
+		<BaseFlowNode data={d} selected={selected} icon={Sticker} category="media">
+			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+				{d.mediaUrl || "Defina a URL da figurinha (.webp)"}
+			</span>
+			{recipientSummary(d) && (
+				<span className="text-[10px] text-muted-foreground">
+					{recipientSummary(d)}
+				</span>
+			)}
+		</BaseFlowNode>
+	);
+}
+
+export function SendContactCardNode({ data, selected }: NodeProps) {
+	const d = data as unknown as MessageNodeData;
+	return (
+		<BaseFlowNode
+			data={d}
+			selected={selected}
+			icon={UserRound}
+			category="message"
+		>
+			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+				{d.contactName
+					? `${d.contactName} · ${d.contactPhone ?? ""}`
+					: "Defina o contato no painel"}
+			</span>
+			{recipientSummary(d) && (
+				<span className="text-[10px] text-muted-foreground">
+					{recipientSummary(d)}
+				</span>
+			)}
+		</BaseFlowNode>
+	);
+}
+
+export function SendLinkPreviewNode({ data, selected }: NodeProps) {
+	const d = data as unknown as MessageNodeData;
+	return (
+		<BaseFlowNode
+			data={d}
+			selected={selected}
+			icon={LinkIcon}
+			category="message"
+		>
+			<span className="max-w-44 truncate text-[10px] text-muted-foreground">
+				{d.linkUrl || "Defina o link no painel"}
+			</span>
+			{recipientSummary(d) && (
+				<span className="text-[10px] text-muted-foreground">
+					{recipientSummary(d)}
+				</span>
+			)}
+		</BaseFlowNode>
+	);
+}
+
 // ── Node Type Registry ───────────────────────────────────────────
 
 export const nodeTypes = {
@@ -1099,6 +1233,10 @@ export const nodeTypes = {
 	"send-list": SendListNode,
 	"send-quick-reply": SendQuickReplyNode,
 	"send-poll": SendPollNode,
+	"send-cta-buttons": SendCtaButtonsNode,
+	"send-sticker": SendStickerNode,
+	"send-contact-card": SendContactCardNode,
+	"send-link-preview": SendLinkPreviewNode,
 	condition: ConditionNode,
 	"tag-condition": TagConditionNode,
 	delay: DelayNode,
@@ -1158,6 +1296,18 @@ export const paletteCategories: PaletteCategory[] = [
 				icon: ThumbsUp,
 				category: "message",
 			},
+			{
+				type: "send-contact-card",
+				label: "Cartão de contato",
+				icon: UserRound,
+				category: "message",
+			},
+			{
+				type: "send-link-preview",
+				label: "Link com prévia",
+				icon: LinkIcon,
+				category: "message",
+			},
 		],
 	},
 	{
@@ -1176,6 +1326,12 @@ export const paletteCategories: PaletteCategory[] = [
 				type: "send-location",
 				label: "Localização",
 				icon: MapPin,
+				category: "media",
+			},
+			{
+				type: "send-sticker",
+				label: "Figurinha",
+				icon: Sticker,
 				category: "media",
 			},
 		],
@@ -1205,6 +1361,12 @@ export const paletteCategories: PaletteCategory[] = [
 				type: "send-poll",
 				label: "Enquete",
 				icon: List,
+				category: "interactive",
+			},
+			{
+				type: "send-cta-buttons",
+				label: "Botões copiar/link",
+				icon: MousePointerClick,
 				category: "interactive",
 			},
 		],
@@ -1383,6 +1545,10 @@ const defaultLabels: Record<NodeTypeName, string> = {
 	"send-list": "Enviar lista",
 	"send-quick-reply": "Resposta rápida",
 	"send-poll": "Enviar enquete",
+	"send-cta-buttons": "Botões copiar/link",
+	"send-sticker": "Enviar figurinha",
+	"send-contact-card": "Cartão de contato",
+	"send-link-preview": "Link com prévia",
 	condition: "Condição",
 	"tag-condition": "Condição por tag",
 	delay: "Aguardar (delay)",
@@ -1456,6 +1622,47 @@ export function createNode(type: PaletteNodeTypeName, x = 300, y = 50): Node {
 			return { ...base, data: { ...base.data, mediaUrl: "", fileName: "" } };
 		case "send-location":
 			return { ...base, data: { ...base.data, address: "" } };
+		case "send-sticker":
+			return { ...base, data: { ...base.data, mediaUrl: "" } };
+		case "send-contact-card":
+			return {
+				...base,
+				data: {
+					...base.data,
+					contactName: "",
+					contactPhone: "",
+					contactOrganization: "",
+					contactEmail: "",
+				},
+			};
+		case "send-link-preview":
+			return {
+				...base,
+				data: {
+					...base.data,
+					text: "",
+					linkUrl: "",
+					linkTitle: "",
+					linkDescription: "",
+				},
+			};
+		case "send-cta-buttons":
+			return {
+				...base,
+				data: {
+					...base.data,
+					bodyText: "",
+					footerText: "",
+					ctaButtons: [
+						{
+							id: `cta_${Date.now()}`,
+							kind: "copiar" as const,
+							label: "Copiar código PIX",
+							value: "{{pix_copia_e_cola}}",
+						},
+					],
+				},
+			};
 		case "send-reaction":
 			return { ...base, data: { ...base.data, emoji: "" } };
 		case "send-template":

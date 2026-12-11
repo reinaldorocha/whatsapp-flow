@@ -6,7 +6,7 @@ import {
 	getfyEventFlow,
 	getfyReceivedEvent,
 } from "@whatsapp-flow/db/schema/getfy";
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, desc, eq, or, sql } from "drizzle-orm";
 import { isValidEmail, normalizePhone } from "../contacts/phone";
 
 /**
@@ -36,8 +36,12 @@ import { isValidEmail, normalizePhone } from "../contacts/phone";
  * offer{id,name,price,...}, payment{method,...}, amount, status,
  * paymentMethod, checkoutUrl, tracking{utm_*}, e extras pix{copy_paste,
  * qrCode,transaction_id} / boleto{barcode,pdf_url,...}.
- * Carrinho abandonado: checkout_session{id,...} + customer (sem telefone:
- * o Getfy só manda e-mail e nome nesse evento).
+ * Carrinho abandonado: checkout_session{id,...} + customer. O telefone da
+ * sessão vai no customer desde o patch documentado em PATCH-GETFY.md
+ * (antes o Getfy mandava null); sessão sem telefone dispara o fluxo só
+ * por e-mail (blocos de WhatsApp são ignorados, e-mail/tags funcionam).
+ * Envio de acesso: extras access{type,link,product_type} — só o link,
+ * sem senha (sanitizeAccessPayload do Getfy); vira {{link_acesso}}.
  * Assinatura: subscription{id,status,...} + customer + subscription_plan.
  *
  * Endpoint (apps/server): POST /api/integracoes/getfy/:tenantId/webhook
@@ -87,6 +91,9 @@ export type GetfyParsedEvent = {
 	produto: string | null;
 	produtoId: string | null;
 	oferta: string | null;
+	ofertaId: string | null;
+	/** Link de acesso (access.link do envio_acesso), sem senha. */
+	linkAcesso: string | null;
 	valor: number | null;
 	moeda: string | null;
 	metodoPagamento: string | null;
@@ -155,6 +162,7 @@ export function parseGetfyWebhook(body: unknown): ParseGetfyResult {
 	const payment = asRecord(payload.payment);
 	const pix = asRecord(payload.pix);
 	const boleto = asRecord(payload.boleto);
+	const access = asRecord(payload.access);
 
 	const orderId =
 		asString(order?.id) ??
@@ -164,7 +172,8 @@ export function parseGetfyWebhook(body: unknown): ParseGetfyResult {
 	const nome = asString(customer.name);
 	const emailRaw = asString(customer.email);
 	const email = isValidEmail(emailRaw) ? emailRaw.trim().toLowerCase() : null;
-	const telefone = normalizePhone(customer.phone);
+	const telefone =
+		normalizePhone(customer.phone) ?? normalizePhone(checkoutSession?.phone);
 
 	const valor =
 		asNumber(payload.amount) ??
@@ -179,6 +188,10 @@ export function parseGetfyWebhook(body: unknown): ParseGetfyResult {
 	const pixCopiaECola = asString(pix?.copy_paste) ?? asString(pix?.qrCode);
 	const boletoCodigo = asString(boleto?.barcode);
 	const boletoUrl = asString(boleto?.pdf_url) ?? asString(boleto?.boletoUrl);
+	// Só o link de acesso: o Getfy não manda senha no webhook
+	// (sanitizeAccessPayload mantém type/link/product_type) e o CRM não
+	// expõe senha em variável de fluxo.
+	const linkAcesso = asString(access?.link) ?? asString(payload.access_link);
 	const metodoPagamento =
 		asString(payload.paymentMethod) ?? asString(payment?.method);
 	const statusPedido = asString(order?.status) ?? asString(payload.status);
@@ -218,6 +231,10 @@ export function parseGetfyWebhook(body: unknown): ParseGetfyResult {
 		metodo_pagamento: metodoPagamento ?? "",
 		status_pedido: statusPedido ?? "",
 		checkout_url: checkoutUrl ?? "",
+		link_acesso: linkAcesso ?? "",
+		access_link: linkAcesso ?? "",
+		produto_id: asString(product?.id) ?? "",
+		oferta_id: asString(offer?.id) ?? asString(plan?.id) ?? "",
 		pix_copia_e_cola: pixCopiaECola ?? "",
 		boleto_codigo: boletoCodigo ?? "",
 		boleto_url: boletoUrl ?? "",
@@ -236,6 +253,8 @@ export function parseGetfyWebhook(body: unknown): ParseGetfyResult {
 			produto,
 			produtoId: asString(product?.id),
 			oferta,
+			ofertaId: asString(offer?.id) ?? asString(plan?.id),
+			linkAcesso,
 			valor,
 			moeda: asString(order?.currency) ?? asString(offer?.currency),
 			metodoPagamento,
@@ -294,7 +313,44 @@ export type GetfyFlowMapping = {
 	deviceId: string | null;
 	/** Linha completa do fluxo, para o executor. */
 	flowRow: typeof flow.$inferSelect;
+	/** Filtros da regra (item 13); todos vazios = regra geral do evento. */
+	productId?: string | null;
+	offerId?: string | null;
+	productNameContains?: string | null;
+	offerNameContains?: string | null;
+	priority?: number;
 };
+
+/**
+ * A regra casa com o evento? Filtro preenchido precisa bater (ID exato;
+ * nome por "contém", sem diferenciar maiúsculas). Regra sem filtro casa
+ * com tudo — é o mapeamento clássico de 1 fluxo por evento.
+ */
+export function mappingMatchesEvent(
+	mapping: Pick<
+		GetfyFlowMapping,
+		"productId" | "offerId" | "productNameContains" | "offerNameContains"
+	>,
+	parsed: GetfyParsedEvent,
+): boolean {
+	if (mapping.productId && mapping.productId !== parsed.produtoId) return false;
+	if (mapping.offerId && mapping.offerId !== parsed.ofertaId) return false;
+	if (
+		mapping.productNameContains &&
+		!(parsed.produto ?? "")
+			.toLowerCase()
+			.includes(mapping.productNameContains.toLowerCase())
+	)
+		return false;
+	if (
+		mapping.offerNameContains &&
+		!(parsed.oferta ?? "")
+			.toLowerCase()
+			.includes(mapping.offerNameContains.toLowerCase())
+	)
+		return false;
+	return true;
+}
 
 export interface GetfyStore {
 	/**
@@ -306,16 +362,27 @@ export interface GetfyStore {
 		tenantId: string;
 		parsed: GetfyParsedEvent;
 	}): Promise<{ outcome: "novo" | "duplicado"; receivedEventId: string }>;
-	findMapping(
-		tenantId: string,
-		event: string,
-	): Promise<GetfyFlowMapping | null>;
+	/**
+	 * Todas as regras ativas do evento (item 13: vários fluxos por evento,
+	 * com filtro por produto/oferta), da maior prioridade para a menor.
+	 * Compatível com o mapeamento antigo de 1 fluxo (regra sem filtro).
+	 */
+	findMappings(tenantId: string, event: string): Promise<GetfyFlowMapping[]>;
 	/** Cria/atualiza o contato no device do fluxo; retorna o id. */
 	upsertContact(input: {
 		deviceId: string;
 		telefone: string;
 		nome: string | null;
 		email: string | null;
+	}): Promise<string>;
+	/**
+	 * Contato só-e-mail (carrinho sem telefone): identidade email:<e-mail>,
+	 * para tags/e-mail funcionarem sem WhatsApp.
+	 */
+	upsertEmailContact(input: {
+		deviceId: string;
+		email: string;
+		nome: string | null;
 	}): Promise<string>;
 	finishEvent(input: {
 		receivedEventId: string;
@@ -332,10 +399,15 @@ export type RunGetfyFlowFn = (input: {
 }) => Promise<{ status: string; error?: string }>;
 
 export type ProcessGetfyResult = {
-	/** duplicado | sem_mapeamento | sem_telefone | fluxo_disparado | erro */
+	/**
+	 * duplicado | sem_mapeamento | sem_telefone | fluxo_disparado |
+	 * fluxos_disparados | erro
+	 */
 	resultado: string;
 	detalhe?: string;
 	flowId?: string;
+	/** Fluxos disparados (item 13), na ordem das regras. */
+	flowIds?: string[];
 };
 
 export async function processGetfyEvent(input: {
@@ -355,69 +427,113 @@ export async function processGetfyEvent(input: {
 	}
 
 	try {
-		const mapping = await store.findMapping(tenantId, parsed.event);
-		if (!mapping) {
+		const mappings = (await store.findMappings(tenantId, parsed.event)).filter(
+			(mapping) => mappingMatchesEvent(mapping, parsed),
+		);
+		if (mappings.length === 0) {
 			await store.finishEvent({
 				receivedEventId: claim.receivedEventId,
 				status: "sem_mapeamento",
-				detail: `Nenhum fluxo mapeado para o evento ${parsed.event}`,
+				detail: `Nenhum fluxo mapeado para o evento ${parsed.event} (ou nenhuma regra bateu com o produto/oferta)`,
 			});
 			return { resultado: "sem_mapeamento" };
 		}
-		if (mapping.flowStatus !== "active" || !mapping.deviceId) {
+
+		const runnable = mappings.filter(
+			(mapping) => mapping.flowStatus === "active" && mapping.deviceId,
+		);
+		if (runnable.length === 0) {
+			const first = mappings[0] as GetfyFlowMapping;
 			const detail =
-				mapping.flowStatus !== "active"
-					? `Fluxo "${mapping.flowName}" não está ativo`
-					: `Fluxo "${mapping.flowName}" sem dispositivo`;
+				first.flowStatus !== "active"
+					? `Fluxo "${first.flowName}" não está ativo`
+					: `Fluxo "${first.flowName}" sem dispositivo`;
 			await store.finishEvent({
 				receivedEventId: claim.receivedEventId,
 				status: "sem_mapeamento",
 				detail,
-				flowId: mapping.flowId,
+				flowId: first.flowId,
 			});
 			return {
 				resultado: "sem_mapeamento",
 				detalhe: detail,
-				flowId: mapping.flowId,
+				flowId: first.flowId,
 			};
 		}
-		if (!parsed.telefone) {
-			// Ex.: carrinho_abandonado, em que o Getfy não manda telefone.
+
+		// Sem telefone mas com e-mail (carrinho abandonado de sessão sem
+		// telefone): dispara mesmo assim — o executor ignora blocos de
+		// WhatsApp e roda e-mail/tags (item 11). Sem os dois, não há canal.
+		if (!parsed.telefone && !parsed.email) {
 			const detail =
-				"Evento sem telefone do cliente; não dá para disparar fluxo de WhatsApp";
+				"Evento sem telefone e sem e-mail do cliente; nenhum canal para disparar o fluxo";
 			await store.finishEvent({
 				receivedEventId: claim.receivedEventId,
 				status: "sem_telefone",
 				detail,
-				flowId: mapping.flowId,
-				deviceId: mapping.deviceId,
+				flowId: runnable[0]?.flowId,
+				deviceId: runnable[0]?.deviceId,
 			});
 			return {
 				resultado: "sem_telefone",
 				detalhe: detail,
-				flowId: mapping.flowId,
+				flowId: runnable[0]?.flowId,
 			};
 		}
 
-		await store.upsertContact({
-			deviceId: mapping.deviceId,
-			telefone: parsed.telefone,
-			nome: parsed.nome,
-			email: parsed.email,
-		});
-		const run = await input.runFlow({ mapping, parsed });
-		const ok = run.status !== "failed";
+		const semTelefone = !parsed.telefone;
+		const disparados: string[] = [];
+		const erros: string[] = [];
+		for (const mapping of runnable) {
+			const deviceId = mapping.deviceId as string;
+			if (parsed.telefone) {
+				await store.upsertContact({
+					deviceId,
+					telefone: parsed.telefone,
+					nome: parsed.nome,
+					email: parsed.email,
+				});
+			} else if (parsed.email) {
+				await store.upsertEmailContact({
+					deviceId,
+					email: parsed.email,
+					nome: parsed.nome,
+				});
+			}
+			const run = await input.runFlow({ mapping, parsed });
+			if (run.status === "failed") {
+				erros.push(`${mapping.flowName}: ${run.error ?? run.status}`);
+			} else {
+				disparados.push(mapping.flowId);
+			}
+		}
+
+		const ok = disparados.length > 0;
+		const detailParts = [
+			semTelefone
+				? "Sem telefone: fluxo disparado só por e-mail (blocos de WhatsApp ignorados)"
+				: null,
+			disparados.length > 1
+				? `${disparados.length} fluxos disparados para o evento`
+				: null,
+			erros.length > 0 ? `Erros: ${erros.join("; ")}` : null,
+		].filter(Boolean);
 		await store.finishEvent({
 			receivedEventId: claim.receivedEventId,
 			status: ok ? "fluxo_disparado" : "erro",
-			detail: run.error ?? `Execução do fluxo: ${run.status}`,
-			flowId: mapping.flowId,
-			deviceId: mapping.deviceId,
+			detail: detailParts.join(" · ") || "Fluxo disparado",
+			flowId: disparados[0] ?? runnable[0]?.flowId,
+			deviceId: runnable[0]?.deviceId,
 		});
 		return {
-			resultado: ok ? "fluxo_disparado" : "erro",
-			detalhe: run.error,
-			flowId: mapping.flowId,
+			resultado: ok
+				? disparados.length > 1
+					? "fluxos_disparados"
+					: "fluxo_disparado"
+				: "erro",
+			detalhe: detailParts.join(" · ") || undefined,
+			flowId: disparados[0] ?? runnable[0]?.flowId,
+			flowIds: disparados,
 		};
 	} catch (error) {
 		const detail =
@@ -509,9 +625,9 @@ export function createGetfyStore(db: Db): GetfyStore {
 			return { outcome: "duplicado", receivedEventId: existing.id };
 		},
 
-		async findMapping(tenantId, event) {
-			const [row] = await db
-				.select({ flowRow: flow })
+		async findMappings(tenantId, event) {
+			const rows = await db
+				.select({ mapping: getfyEventFlow, flowRow: flow })
 				.from(getfyEventFlow)
 				.innerJoin(flow, eq(getfyEventFlow.flowId, flow.id))
 				.where(
@@ -522,15 +638,74 @@ export function createGetfyStore(db: Db): GetfyStore {
 						eq(flow.tenantId, tenantId),
 					),
 				)
-				.limit(1);
-			if (!row) return null;
-			return {
+				.orderBy(desc(getfyEventFlow.priority), getfyEventFlow.createdAt);
+			return rows.map((row) => ({
 				flowId: row.flowRow.id,
 				flowName: row.flowRow.name,
 				flowStatus: row.flowRow.status,
 				deviceId: row.flowRow.deviceId,
 				flowRow: row.flowRow,
-			};
+				productId: row.mapping.productId,
+				offerId: row.mapping.offerId,
+				productNameContains: row.mapping.productNameContains,
+				offerNameContains: row.mapping.offerNameContains,
+				priority: row.mapping.priority,
+			}));
+		},
+
+		async upsertEmailContact({ deviceId, email, nome }) {
+			const identityKey = `email:${email}`;
+			const [existing] = await db
+				.select({ id: contactTable.id })
+				.from(contactTable)
+				.where(
+					and(
+						eq(contactTable.deviceId, deviceId),
+						or(
+							eq(contactTable.identityKey, identityKey),
+							eq(contactTable.email, email),
+						),
+					),
+				)
+				.limit(1);
+			if (existing) {
+				await db
+					.update(contactTable)
+					.set({
+						email,
+						...(nome ? { name: nome } : {}),
+						updatedAt: new Date(),
+					})
+					.where(eq(contactTable.id, existing.id));
+				return existing.id;
+			}
+			const [saved] = await db
+				.insert(contactTable)
+				.values({
+					id: crypto.randomUUID(),
+					deviceId,
+					jid: identityKey,
+					identityKey,
+					email,
+					name: nome,
+					isWaContact: false,
+					source: "getfy",
+				})
+				.onConflictDoNothing()
+				.returning({ id: contactTable.id });
+			if (saved) return saved.id;
+			const [raced] = await db
+				.select({ id: contactTable.id })
+				.from(contactTable)
+				.where(
+					and(
+						eq(contactTable.deviceId, deviceId),
+						eq(contactTable.identityKey, identityKey),
+					),
+				)
+				.limit(1);
+			if (!raced) throw new Error("Não foi possível criar o contato do Getfy");
+			return raced.id;
 		},
 
 		async upsertContact({ deviceId, telefone, nome, email }) {

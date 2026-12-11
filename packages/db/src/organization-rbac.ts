@@ -367,3 +367,68 @@ export async function backfillOrganizationRbac(db: Database) {
 		}
 	}
 }
+
+/** Papel padrão de quem entra por convite: leitura (viewer). */
+export const defaultGuestRoleKey = "viewer";
+
+/**
+ * Atribui o papel padrão de convidado (`viewer`) a um membro que acabou
+ * de aceitar convite. Sem isso o convidado nascia sem nenhuma atribuição
+ * RBAC e recebia 403 nas rotas da organização.
+ *
+ * - Se o usuário já tem algum papel na organização, não mexe (não rebaixa
+ *   quem já era membro e aceitou outro convite).
+ * - Se a organização nunca foi semeada (sem papel viewer), semeia antes.
+ * - Não ressemeia organização já semeada, para não desfazer permissões
+ *   customizadas dos papéis do sistema.
+ *
+ * Retorna a chave do papel atribuído, ou null se já tinha papel.
+ * Deve rodar na mesma transação que cria o tenant_member (a FK de
+ * tenant_role_assignment exige o membro).
+ */
+export async function assignDefaultGuestRole(
+	db: OrganizationRbacDatabase,
+	tenantId: string,
+	userId: string,
+	assignedByUserId?: string | null,
+): Promise<string | null> {
+	const [existingAssignment] = await db
+		.select({ roleId: tenantRoleAssignment.roleId })
+		.from(tenantRoleAssignment)
+		.where(
+			and(
+				eq(tenantRoleAssignment.tenantId, tenantId),
+				eq(tenantRoleAssignment.userId, userId),
+			),
+		)
+		.limit(1);
+	if (existingAssignment) return null;
+
+	let [guestRole] = await db
+		.select({ id: tenantRole.id })
+		.from(tenantRole)
+		.where(
+			and(
+				eq(tenantRole.tenantId, tenantId),
+				eq(tenantRole.key, defaultGuestRoleKey),
+			),
+		)
+		.limit(1);
+	if (!guestRole) {
+		const { roleIds } = await seedOrganizationRbac(db, tenantId);
+		const seededId = roleIds.get(defaultGuestRoleKey);
+		if (!seededId) throw new Error("Guest role was not seeded");
+		guestRole = { id: seededId };
+	}
+
+	await db
+		.insert(tenantRoleAssignment)
+		.values({
+			tenantId,
+			userId,
+			roleId: guestRole.id,
+			assignedByUserId: assignedByUserId ?? null,
+		})
+		.onConflictDoNothing();
+	return defaultGuestRoleKey;
+}

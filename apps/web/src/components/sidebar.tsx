@@ -25,6 +25,7 @@ import {
 	Megaphone,
 	MessageSquare,
 	Plus,
+	Send,
 	Settings,
 	ShieldCheck,
 	Smartphone,
@@ -63,6 +64,18 @@ const navItems = [
 		to: "/dashboard/$organizationSlug/instagram",
 		label: "Instagram",
 		icon: Camera,
+		exact: false,
+	},
+	{
+		to: "/dashboard/$organizationSlug/instagram-inbox",
+		label: "Direct do Instagram",
+		icon: Camera,
+		exact: false,
+	},
+	{
+		to: "/dashboard/$organizationSlug/campaigns",
+		label: "Campanhas",
+		icon: Send,
 		exact: false,
 	},
 	{

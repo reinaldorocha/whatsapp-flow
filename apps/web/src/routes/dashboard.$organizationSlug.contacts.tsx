@@ -32,6 +32,7 @@ import { z } from "zod";
 import { useActiveOrganization } from "@/components/active-organization";
 import { DataTable } from "@/components/data-table";
 import { ImportarContatosCsv } from "@/components/importar-contatos-csv";
+import { PausaAutomacaoBotao } from "@/components/pausa-automacao";
 import {
 	ResourceSyncControls,
 	useResourceSyncCompletion,
@@ -180,33 +181,40 @@ function ContactsPage() {
 				const canSync =
 					device?.provider !== "meta_cloud" && device?.status === "connected";
 				return (
-					<DropdownMenu>
-						<DropdownMenuTrigger
-							render={
-								<Button variant="ghost" size="icon-xs" className="size-6" />
-							}
-						>
-							<MoreHorizontal className="size-3.5" />
-						</DropdownMenuTrigger>
-						<DropdownMenuContent align="end">
-							<DropdownMenuItem
-								disabled={!canSync || syncOneMut.isPending}
-								onClick={() =>
-									syncOneMut.mutate({ id: row.id, mode: "normal" })
+					<span className="inline-flex items-center gap-1">
+						<PausaAutomacaoBotao
+							tenantId={organization.id}
+							contactId={row.id}
+							compact
+						/>
+						<DropdownMenu>
+							<DropdownMenuTrigger
+								render={
+									<Button variant="ghost" size="icon-xs" className="size-6" />
 								}
 							>
-								<RefreshCw className="size-3.5" />
-								Atualizar pelo WhatsApp
-							</DropdownMenuItem>
-							<DropdownMenuItem
-								className="text-destructive"
-								onClick={() => deleteMut.mutate({ id: row.id })}
-							>
-								<Trash2 className="size-3.5" />
-								Excluir
-							</DropdownMenuItem>
-						</DropdownMenuContent>
-					</DropdownMenu>
+								<MoreHorizontal className="size-3.5" />
+							</DropdownMenuTrigger>
+							<DropdownMenuContent align="end">
+								<DropdownMenuItem
+									disabled={!canSync || syncOneMut.isPending}
+									onClick={() =>
+										syncOneMut.mutate({ id: row.id, mode: "normal" })
+									}
+								>
+									<RefreshCw className="size-3.5" />
+									Atualizar pelo WhatsApp
+								</DropdownMenuItem>
+								<DropdownMenuItem
+									className="text-destructive"
+									onClick={() => deleteMut.mutate({ id: row.id })}
+								>
+									<Trash2 className="size-3.5" />
+									Excluir
+								</DropdownMenuItem>
+							</DropdownMenuContent>
+						</DropdownMenu>
+					</span>
 				);
 			},
 		},

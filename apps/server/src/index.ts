@@ -1,6 +1,14 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { trpcServer } from "@hono/trpc-server";
 import { getActiveOrganizationMembership } from "@whatsapp-flow/api/authorization/organization";
+import {
+	processCampaignDispatchJob,
+	startCampaignOptOutListener,
+} from "@whatsapp-flow/api/campaigns/jobs";
+import {
+	confirmUnsubscribe,
+	renderUnsubscribeConfirmation,
+} from "@whatsapp-flow/api/campaigns/unsubscribe";
 import { createContext } from "@whatsapp-flow/api/context";
 import { processDeviceResourceSyncJob } from "@whatsapp-flow/api/engine/device-resource-sync";
 import {
@@ -35,10 +43,23 @@ import {
 	startWebhookDispatcher,
 } from "@whatsapp-flow/api/engine/webhook-dispatcher";
 import {
+	createGuardedInstagramClient,
+	recordInstagramInbound,
+} from "@whatsapp-flow/api/instagram/guard";
+import {
+	renderDataDeletionPage,
+	renderPrivacyPage,
+} from "@whatsapp-flow/api/instagram/public-pages";
+import {
+	listDuePublicationIds,
+	processInstagramPublication,
+} from "@whatsapp-flow/api/instagram/publishing";
+import {
 	completeInstagramOAuth,
 	createInstagramClientFromEnv,
 	createInstagramOAuthState,
 	createInstagramStore,
+	decryptInstagramToken,
 	instagramContactJid,
 	parseInstagramOAuthState,
 	processInstagramEvent,
@@ -72,6 +93,8 @@ import {
 	flowTriggerSecret,
 } from "@whatsapp-flow/db/schema/device";
 import { inboxMessage, inboxThread } from "@whatsapp-flow/db/schema/inbox";
+import { instagramPublicPageSettings } from "@whatsapp-flow/db/schema/instagram-extras";
+import { tenant } from "@whatsapp-flow/db/schema/tenant";
 import { env } from "@whatsapp-flow/env/server";
 import {
 	isLocalStorageDriver,
@@ -451,11 +474,23 @@ app.post("/api/integracoes/getfy/:tenantId/webhook", async (c) => {
 			parsed: parsed.parsed,
 			store: createGetfyStore(createDb()),
 			runFlow: async ({ mapping, parsed: event }) => {
+				// Sem telefone (carrinho de sessão sem telefone): execução
+				// só por e-mail — blocos de WhatsApp são ignorados e o
+				// fluxo segue (e-mail/tags). Identidade = e-mail.
+				const semTelefone = !event.telefone;
 				const execution = await executeFlow(
 					mapping.flowRow,
 					event.telefone,
 					`Evento do Getfy: ${event.eventLabel}`,
-					{ triggerSource: "getfy", variables: event.variables },
+					{
+						triggerSource: "getfy",
+						variables: semTelefone
+							? { ...event.variables, _sem_whatsapp: "1" }
+							: event.variables,
+						...(semTelefone && event.email
+							? { contactKey: `email:${event.email}` }
+							: {}),
+					},
 				);
 				return { status: execution.status, error: execution.error };
 			},
@@ -576,6 +611,27 @@ app.get("/api/instagram/oauth/callback", async (c) => {
 	}
 });
 
+/**
+ * Descadastro de campanhas de e-mail (público, token assinado).
+ * GET mostra a confirmação; POST confirma (formulário ou one-click
+ * RFC 8058 do cabeçalho List-Unsubscribe-Post).
+ */
+app.get("/api/campanhas/descadastrar", (c) => {
+	const result = renderUnsubscribeConfirmation(c.req.query("token") ?? "");
+	return c.html(result.html, result.status);
+});
+
+app.post("/api/campanhas/descadastrar", async (c) => {
+	let token = c.req.query("token") ?? "";
+	if (!token) {
+		const form = await c.req.formData().catch(() => null);
+		const value = form?.get("token");
+		if (typeof value === "string") token = value;
+	}
+	const result = await confirmUnsubscribe(createDb(), token);
+	return c.html(result.html, result.status);
+});
+
 app.get("/api/instagram/webhook", (c) => {
 	const challenge = verifyInstagramChallenge({
 		mode: c.req.query("hub.mode"),
@@ -634,6 +690,36 @@ async function processInstagramEventJob(eventId: string) {
 		store,
 		eventId,
 		client: createInstagramClientFromEnv(),
+		recordInboundMessage: async ({ account, event, contactId, username }) => {
+			if (!event.igsid) return;
+			await recordInstagramInbound(db, {
+				deviceId: account.deviceId,
+				igsid: event.igsid,
+				contactId,
+				username,
+				eventType: event.eventType,
+				text: event.text,
+				providerMessageId: event.messageId,
+			});
+		},
+		sendSystemDm: async ({ account, igsid, contactId, text }) => {
+			const accessToken = decryptInstagramToken(account);
+			if (!accessToken) return;
+			await createGuardedInstagramClient({
+				db,
+				base: createInstagramClientFromEnv(),
+				accountId: account.id,
+				deviceId: account.deviceId,
+				igsid,
+				contactId,
+				kind: "sistema",
+			}).sendDirectMessage({
+				igUserId: account.igUserId,
+				recipientId: igsid,
+				accessToken,
+				text,
+			});
+		},
 		runFlow: async ({ flowRow, event, variables }) => {
 			const execution = await executeFlow(flowRow, null, event.text, {
 				triggerSource: "instagram",
@@ -987,6 +1073,43 @@ app.get("/metrics", (c) => {
 	});
 });
 
+/**
+ * Páginas públicas de privacidade e exclusão de dados (URLs exigidas
+ * pela Meta para o app). Aceitam o id ou o slug da organização; nome e
+ * contato são configuráveis na tela do Instagram.
+ */
+async function publicPageInfo(orgRef: string) {
+	const db = createDb();
+	const [org] = await db
+		.select({ id: tenant.id, name: tenant.name })
+		.from(tenant)
+		.where(or(eq(tenant.id, orgRef), eq(tenant.slug, orgRef)))
+		.limit(1);
+	if (!org) return null;
+	const [settings] = await db
+		.select()
+		.from(instagramPublicPageSettings)
+		.where(eq(instagramPublicPageSettings.tenantId, org.id))
+		.limit(1);
+	return {
+		displayName: settings?.displayName?.trim() || org.name,
+		contactEmail: settings?.contactEmail ?? null,
+		privacyExtra: settings?.privacyExtra ?? null,
+	};
+}
+
+app.get("/privacidade/:org", async (c) => {
+	const info = await publicPageInfo(c.req.param("org"));
+	if (!info) return c.text("Organização não encontrada", 404);
+	return c.html(renderPrivacyPage(info));
+});
+
+app.get("/exclusao-de-dados/:org", async (c) => {
+	const info = await publicPageInfo(c.req.param("org"));
+	if (!info) return c.text("Organização não encontrada", 404);
+	return c.html(renderDataDeletionPage(info));
+});
+
 app.get("/", (c) => {
 	return c.text("OK");
 });
@@ -1317,6 +1440,7 @@ async function startBackgroundServices() {
 	await releaseExpiredLeases(db);
 	await reconcileFlowSessions({ db });
 	startFlowDispatcher();
+	startCampaignOptOutListener(db);
 	startScheduleDispatcher();
 	startWebhookDispatcher();
 	startFlowSessionReconciler({ db });
@@ -1341,12 +1465,41 @@ async function startBackgroundServices() {
 			"flow.wait_warning": (job) => processFlowWaitWarningJob(job.payload),
 			"webhook.deliver": (job) => processWebhookDeliveryJob(job.payload),
 			"instagram.event": (job) => processInstagramEventJob(job.payload.eventId),
+			"instagram.publication": async (job) => {
+				await processInstagramPublication({
+					db,
+					publicationId: job.payload.publicationId,
+					client: createInstagramClientFromEnv(),
+					decryptToken: decryptInstagramToken,
+				});
+			},
+			"campaign.dispatch": (job) =>
+				processCampaignDispatchJob(db, job.payload.campaignId).then(
+					() => undefined,
+				),
 		},
 	});
 	void refreshInstagramTokens().catch(() => undefined);
 	setInterval(
 		() => void refreshInstagramTokens().catch(() => undefined),
 		12 * 3600 * 1000,
+	).unref?.();
+	// Varredura de segurança das publicações agendadas (o caminho normal
+	// é o job instagram.publication enfileirado para o horário).
+	const sweepPublications = async () => {
+		for (const publicationId of await listDuePublicationIds(db)) {
+			await processInstagramPublication({
+				db,
+				publicationId,
+				client: createInstagramClientFromEnv(),
+				decryptToken: decryptInstagramToken,
+			});
+		}
+	};
+	void sweepPublications().catch(() => undefined);
+	setInterval(
+		() => void sweepPublications().catch(() => undefined),
+		5 * 60 * 1000,
 	).unref?.();
 	await reconnectDevices();
 }

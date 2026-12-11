@@ -52,6 +52,7 @@ export async function sendDeviceMessage(
 	return {
 		provider: "baileys",
 		messageId: result?.key?.id ?? undefined,
+		...(message.type === "cta-buttons" ? { ctaMode: "texto" as const } : {}),
 		...(message.type === "poll"
 			? {
 					deliveryMode: "native_poll" as const,

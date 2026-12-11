@@ -931,3 +931,114 @@ describe("validação dos blocos novos do Instagram", () => {
 		).toContain("Aguardar aleatório");
 	});
 });
+
+describe("validateFlowGraph blocos do ZapRei (itens 14–16)", () => {
+	const endNode = { id: "end", type: "end", data: {} };
+	const edges = [
+		{ source: "trigger", target: "n" },
+		{ source: "n", target: "end" },
+	];
+
+	test("aceita botões copiar/link, figurinha, contato, link e grupo válidos", () => {
+		const validos = [
+			{
+				id: "n",
+				type: "send-cta-buttons",
+				data: {
+					bodyText: "Oi",
+					ctaButtons: [
+						{
+							id: "b1",
+							kind: "copiar",
+							label: "Copiar código PIX",
+							value: "{{pix_copia_e_cola}}",
+						},
+						{
+							id: "b2",
+							kind: "link",
+							label: "Acessar",
+							value: "{{link_acesso}}",
+						},
+					],
+				},
+			},
+			{
+				id: "n",
+				type: "send-sticker",
+				data: { mediaUrl: "https://exemplo.com/f.webp" },
+			},
+			{
+				id: "n",
+				type: "send-contact-card",
+				data: { contactName: "Suporte", contactPhone: "5586999990000" },
+			},
+			{
+				id: "n",
+				type: "send-link-preview",
+				data: { linkUrl: "{{link_acesso}}", text: "Acesse:" },
+			},
+			{
+				id: "n",
+				type: "send-text",
+				data: {
+					text: "Nova venda!",
+					recipientType: "grupo",
+					groupJid: "120207123456789012@g.us",
+					groupName: "Vendas",
+				},
+			},
+		];
+		for (const node of validos) {
+			expect(
+				validateFlowGraph([triggerNode(), node, endNode], edges),
+			).toBeNull();
+		}
+	});
+
+	test("rejeita configuração inválida dos blocos novos", () => {
+		const invalidos: [Record<string, unknown>, string][] = [
+			[
+				{ id: "n", type: "send-cta-buttons", data: { ctaButtons: [] } },
+				"pelo menos um botão",
+			],
+			[
+				{
+					id: "n",
+					type: "send-cta-buttons",
+					data: {
+						ctaButtons: [
+							{ id: "b", kind: "link", label: "X", value: "sem-https" },
+						],
+					},
+				},
+				"URL https",
+			],
+			[{ id: "n", type: "send-sticker", data: { mediaUrl: "" } }, "figurinha"],
+			[
+				{
+					id: "n",
+					type: "send-contact-card",
+					data: { contactName: "Suporte", contactPhone: "123" },
+				},
+				"telefone válido",
+			],
+			[
+				{ id: "n", type: "send-link-preview", data: { linkUrl: "exemplo" } },
+				"URL válida",
+			],
+			[
+				{
+					id: "n",
+					type: "send-text",
+					data: { text: "Oi", recipientType: "grupo", groupJid: "" },
+				},
+				"grupo válido",
+			],
+		];
+		for (const [node, trecho] of invalidos) {
+			expect(
+				validateFlowGraph([triggerNode(), node as never, endNode], edges),
+			).toContain(trecho);
+		}
+	});
+});

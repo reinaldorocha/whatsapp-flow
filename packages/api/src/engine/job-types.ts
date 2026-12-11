@@ -88,6 +88,14 @@ export type InstagramEventJobPayload = {
 	eventId: string;
 };
 
+export type InstagramPublicationJobPayload = {
+	publicationId: string;
+};
+
+export type CampaignDispatchJobPayload = {
+	campaignId: string;
+};
+
 export type JobPayloadByKind = {
 	"webhook.deliver": WebhookDeliverJobPayload;
 	"flow.execute": FlowExecuteJobPayload;
@@ -98,12 +106,26 @@ export type JobPayloadByKind = {
 	"flow.wait_timeout": FlowWaitTimeoutJobPayload;
 	"device.resource_sync": DeviceResourceSyncJobPayload;
 	"instagram.event": InstagramEventJobPayload;
+	"instagram.publication": InstagramPublicationJobPayload;
+	"campaign.dispatch": CampaignDispatchJobPayload;
 };
 
 export type JobKind = keyof JobPayloadByKind;
 
+export function campaignDispatchJobIdempotencyKey(
+	campaignId: string,
+	runAt: Date,
+	nonce: string,
+) {
+	return `campaign:dispatch:${campaignId}:${runAt.toISOString()}:${nonce}`;
+}
+
 export function instagramEventJobIdempotencyKey(eventId: string) {
 	return `instagram:event:${eventId}`;
+}
+
+export function instagramPublicationJobIdempotencyKey(publicationId: string) {
+	return `instagram:publication:${publicationId}`;
 }
 
 export function webhookDeliveryJobIdempotencyKey(deliveryId: string) {

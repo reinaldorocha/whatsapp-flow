@@ -86,7 +86,7 @@ const payloadPedidoPago = {
 	pix: undefined,
 };
 
-function fakeStore(mapping: GetfyFlowMapping | null) {
+function fakeStore(mapping: GetfyFlowMapping | GetfyFlowMapping[] | null) {
 	const claimed = new Set<string>();
 	const finished: { status: string; detail?: string | null }[] = [];
 	const contacts: unknown[] = [];
@@ -98,12 +98,17 @@ function fakeStore(mapping: GetfyFlowMapping | null) {
 			claimed.add(parsed.dedupeKey);
 			return { outcome: "novo", receivedEventId: "evt-1" };
 		},
-		async findMapping() {
-			return mapping;
+		async findMappings() {
+			if (!mapping) return [];
+			return Array.isArray(mapping) ? mapping : [mapping];
 		},
 		async upsertContact(input) {
 			contacts.push(input);
 			return "contato-1";
+		},
+		async upsertEmailContact(input) {
+			contacts.push({ emailOnly: true, ...input });
+			return "contato-email-1";
 		},
 		async finishEvent(input) {
 			finished.push({ status: input.status, detail: input.detail });
@@ -367,12 +372,41 @@ describe("processGetfyEvent", () => {
 		expect(finished[0]?.detail).toContain("não está ativo");
 	});
 
-	test("evento sem telefone (carrinho abandonado) não dispara fluxo", async () => {
-		const { store, finished } = fakeStore(mappingAtivo);
+	test("carrinho sem telefone mas com e-mail dispara só por e-mail (item 11)", async () => {
+		const { store, finished, contacts } = fakeStore(mappingAtivo);
 		const parsed = parseGetfyWebhook(
 			envelope("carrinho_abandonado", {
 				checkout_session: { id: 99, email: "joao@email.com", name: "João" },
 				customer: { name: "João", email: "joao@email.com" },
+			}),
+		);
+		if (!parsed.ok) throw new Error("fixture inválida");
+		let rodou = false;
+		const result = await processGetfyEvent({
+			tenantId: "tenant-1",
+			parsed: parsed.parsed,
+			store,
+			runFlow: async () => {
+				rodou = true;
+				return { status: "completed" };
+			},
+		});
+		expect(rodou).toBe(true);
+		expect(result.resultado).toBe("fluxo_disparado");
+		expect(finished[0]?.status).toBe("fluxo_disparado");
+		expect(finished[0]?.detail).toContain("só por e-mail");
+		expect(contacts[0]).toMatchObject({
+			emailOnly: true,
+			email: "joao@email.com",
+		});
+	});
+
+	test("evento sem telefone e sem e-mail não dispara", async () => {
+		const { store, finished } = fakeStore(mappingAtivo);
+		const parsed = parseGetfyWebhook(
+			envelope("carrinho_abandonado", {
+				checkout_session: { id: 100, name: "Sem contato" },
+				customer: { name: "Sem contato" },
 			}),
 		);
 		if (!parsed.ok) throw new Error("fixture inválida");
@@ -384,5 +418,109 @@ describe("processGetfyEvent", () => {
 		});
 		expect(result.resultado).toBe("sem_telefone");
 		expect(finished[0]?.status).toBe("sem_telefone");
+	});
+});
+
+describe("itens 11–13: telefone do carrinho, link de acesso, vários fluxos", () => {
+	test("carrinho_abandonado com telefone da sessão (patch do Getfy)", () => {
+		const result = parseGetfyWebhook(
+			envelope("carrinho_abandonado", {
+				checkout_session: {
+					id: 99,
+					email: "joao@email.com",
+					name: "João",
+					phone: "5511988887777",
+				},
+				customer: {
+					name: "João",
+					email: "joao@email.com",
+					phone: "5511988887777",
+				},
+				product: { id: "prod-1", name: "Meu Produto" },
+				offer: { id: 7, name: "Oferta principal", price: 197 },
+			}),
+		);
+		if (!result.ok) throw new Error("fixture inválida");
+		expect(result.parsed.telefone).toBe("5511988887777");
+		expect(result.parsed.ofertaId).toBe("7");
+		expect(result.parsed.variables.oferta_id).toBe("7");
+	});
+
+	test("envio_acesso expõe {{link_acesso}} sem senha (item 12)", () => {
+		const result = parseGetfyWebhook(
+			envelope("envio_acesso", {
+				...payloadPedidoPago,
+				access: {
+					type: "area_membros",
+					link: "https://exemplo.com/m/entrar",
+					product_type: "curso",
+					// Mesmo se um dia vier senha no payload, não vira variável.
+					password: "segredo-nao-expor",
+				},
+			}),
+		);
+		if (!result.ok) throw new Error("fixture inválida");
+		expect(result.parsed.linkAcesso).toBe("https://exemplo.com/m/entrar");
+		expect(result.parsed.variables.link_acesso).toBe(
+			"https://exemplo.com/m/entrar",
+		);
+		expect(JSON.stringify(result.parsed.variables)).not.toContain(
+			"segredo-nao-expor",
+		);
+		expect(JSON.stringify(result.parsed.summary)).not.toContain(
+			"segredo-nao-expor",
+		);
+	});
+
+	test("vários fluxos por evento com filtro por produto/oferta (item 13)", async () => {
+		const geral = { ...mappingAtivo, flowId: "geral", flowName: "Geral" };
+		const doProduto = {
+			...mappingAtivo,
+			flowId: "produto",
+			flowName: "Do produto",
+			productNameContains: "meu produto",
+			priority: 10,
+		};
+		const deOutro = {
+			...mappingAtivo,
+			flowId: "outro",
+			flowName: "De outro produto",
+			productId: "prod-diferente",
+			priority: 20,
+		};
+		const { store } = fakeStore([deOutro, doProduto, geral]);
+		const parsed = parseGetfyWebhook(envelope("pix_gerado", payloadPixGerado));
+		if (!parsed.ok) throw new Error("fixture inválida");
+		const rodados: string[] = [];
+		const result = await processGetfyEvent({
+			tenantId: "tenant-1",
+			parsed: parsed.parsed,
+			store,
+			runFlow: async ({ mapping }) => {
+				rodados.push(mapping.flowId);
+				return { status: "completed" };
+			},
+		});
+		// Regra de outro produto não casa; geral (sem filtro) e a do
+		// produto disparam, na ordem recebida (prioridade vem da store).
+		expect(rodados).toEqual(["produto", "geral"]);
+		expect(result.resultado).toBe("fluxos_disparados");
+		expect(result.flowIds).toEqual(["produto", "geral"]);
+	});
+
+	test("nenhuma regra casa com o produto → sem_mapeamento", async () => {
+		const { store, finished } = fakeStore([
+			{ ...mappingAtivo, offerId: "oferta-que-nao-e" },
+		]);
+		const parsed = parseGetfyWebhook(envelope("pix_gerado", payloadPixGerado));
+		if (!parsed.ok) throw new Error("fixture inválida");
+		const result = await processGetfyEvent({
+			tenantId: "tenant-1",
+			parsed: parsed.parsed,
+			store,
+			runFlow: async () => ({ status: "completed" }),
+		});
+		expect(result.resultado).toBe("sem_mapeamento");
+		expect(finished[0]?.status).toBe("sem_mapeamento");
 	});
 });

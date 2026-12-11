@@ -9,6 +9,7 @@ import {
 	tenantRolePermission,
 } from "@whatsapp-flow/db/schema/tenant";
 import {
+	assignDefaultGuestRole,
 	healNeverSeededOrganizationRbac,
 	organizationPermissions,
 	organizationSystemRoles,
@@ -253,5 +254,52 @@ describe("healNeverSeededOrganizationRbac", () => {
 			healNeverSeededOrganizationRbac(fake.db as never, "tenant-1"),
 		).resolves.toBeFalse();
 		expect(fake.inserts).toHaveLength(0);
+	});
+});
+
+describe("assignDefaultGuestRole (aceite de convite)", () => {
+	test("atribui viewer a convidado sem papel, sem ressemeiar a organização", async () => {
+		// selects: nenhuma atribuição existente; papel viewer já semeado
+		const fake = createFakeDb([[], [{ id: "role-viewer" }]]);
+		await expect(
+			assignDefaultGuestRole(fake.db as never, "tenant-1", "user-2", "user-1"),
+		).resolves.toBe("viewer");
+		const assignments = insertsFor(fake.inserts, tenantRoleAssignment);
+		expect(assignments).toHaveLength(1);
+		expect(assignments[0]?.values).toEqual({
+			tenantId: "tenant-1",
+			userId: "user-2",
+			roleId: "role-viewer",
+			assignedByUserId: "user-1",
+		});
+		// Não ressemeou papéis/permissões (não desfaz customizações).
+		expect(insertsFor(fake.inserts, tenantRole)).toHaveLength(0);
+		expect(insertsFor(fake.inserts, tenantPermission)).toHaveLength(0);
+	});
+
+	test("não mexe em quem já tem papel na organização", async () => {
+		const fake = createFakeDb([[{ roleId: "role-admin" }]]);
+		await expect(
+			assignDefaultGuestRole(fake.db as never, "tenant-1", "user-2", "user-1"),
+		).resolves.toBeNull();
+		expect(fake.inserts).toHaveLength(0);
+	});
+
+	test("semeia organização nunca semeada antes de atribuir viewer", async () => {
+		const queue: SelectResult[] = [[], []];
+		const fake = createFakeDb(queue);
+		queue.push(...seedSelectQueue(fake.inserts));
+		await expect(
+			assignDefaultGuestRole(fake.db as never, "tenant-1", "user-2", "user-1"),
+		).resolves.toBe("viewer");
+		const viewerRole = seededRows(fake.inserts, tenantRole).find(
+			(role) => role.key === "viewer",
+		);
+		const assignments = insertsFor(fake.inserts, tenantRoleAssignment);
+		expect(assignments[0]?.values).toMatchObject({
+			tenantId: "tenant-1",
+			userId: "user-2",
+			roleId: viewerRole?.id,
+		});
 	});
 });

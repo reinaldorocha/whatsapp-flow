@@ -46,6 +46,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { useActiveOrganization } from "@/components/active-organization";
 import { DataTable } from "@/components/data-table";
+import { ModelosProntosZap } from "@/components/modelos-fluxo-zap";
 import { useDeviceStatusSSE } from "@/hooks/use-device-status-sse";
 import { useTRPC } from "@/utils/trpc";
 
@@ -279,7 +280,10 @@ function FlowsPage() {
 				<p className="text-muted-foreground text-sm">
 					Automatize conversas do WhatsApp
 				</p>
-				<CreateFlowDialog onCreated={() => refetch()} />
+				<div className="flex items-center gap-2">
+					<ModelosProntosZap onCreated={() => refetch()} />
+					<CreateFlowDialog onCreated={() => refetch()} />
+				</div>
 			</div>
 
 			<Card>

@@ -86,15 +86,85 @@ export async function sendMetaMessage(input: {
 	to: string;
 	message: OutgoingMessage;
 }) {
-	const payload = toMetaMessagePayload(input.to, input.message);
-	return graphRequest<MetaSendResponse>(
-		input.credentials,
-		`/${input.credentials.phoneNumberId}/messages`,
-		{
-			method: "POST",
-			body: payload,
-		},
-	);
+	// Botões copiar/link podem virar mais de uma mensagem (botão de link
+	// nativo cta_url + código de copiar como texto separado, pois a Cloud
+	// API não tem botão "copiar" em mensagem de sessão).
+	const payloads =
+		input.message.type === "cta-buttons"
+			? buildMetaCtaPayloads(input.to, input.message)
+			: [toMetaMessagePayload(input.to, input.message)];
+	let first: MetaSendResponse | undefined;
+	for (const payload of payloads) {
+		const response = await graphRequest<MetaSendResponse>(
+			input.credentials,
+			`/${input.credentials.phoneNumberId}/messages`,
+			{
+				method: "POST",
+				body: payload,
+			},
+		);
+		first ??= response;
+	}
+	return first as MetaSendResponse;
+}
+
+/**
+ * Payloads do bloco de botões copiar/link na Cloud API:
+ * - com botão de link: interactive cta_url (um botão, nativo);
+ * - códigos de copiar: mensagem de texto separada cada um (não existe
+ *   botão copiar em sessão; só COPY_CODE em template aprovado);
+ * - só copiar (sem link): corpo em texto + códigos separados;
+ * - links extras além do primeiro: texto com as URLs.
+ */
+export function buildMetaCtaPayloads(
+	to: string,
+	message: Extract<OutgoingMessage, { type: "cta-buttons" }>,
+): Record<string, unknown>[] {
+	const base = { messaging_product: "whatsapp", to: normalizeRecipient(to) };
+	const linkButtons = message.buttons.filter((b) => b.kind === "link");
+	const [firstLink, ...extraLinks] = linkButtons;
+	const payloads: Record<string, unknown>[] = [];
+	if (firstLink) {
+		payloads.push({
+			...base,
+			type: "interactive",
+			interactive: {
+				type: "cta_url",
+				body: { text: message.bodyText },
+				...(message.footerText?.trim()
+					? { footer: { text: message.footerText.trim() } }
+					: {}),
+				action: {
+					name: "cta_url",
+					parameters: {
+						display_text: firstLink.label.slice(0, 20),
+						url: firstLink.value,
+					},
+				},
+			},
+		});
+	} else {
+		payloads.push({
+			...base,
+			type: "text",
+			text: { body: message.fallbackText, preview_url: false },
+		});
+	}
+	for (const extra of extraLinks) {
+		payloads.push({
+			...base,
+			type: "text",
+			text: { body: `${extra.label}: ${extra.value}`, preview_url: false },
+		});
+	}
+	for (const code of message.copyCodes) {
+		payloads.push({
+			...base,
+			type: "text",
+			text: { body: code, preview_url: false },
+		});
+	}
+	return payloads;
 }
 
 export class MetaMediaDownloadError extends Error {
@@ -542,6 +612,39 @@ function toMetaMessagePayload(to: string, message: OutgoingMessage) {
 				type: "text",
 				text: { body: message.fallbackText, preview_url: false },
 			};
+		case "sticker":
+			assertPublicHttpsUrl(message.url);
+			return {
+				...base,
+				type: "sticker",
+				sticker: { link: message.url },
+			};
+		case "contact-card": {
+			const digits = message.phone.replace(/\D/g, "");
+			return {
+				...base,
+				type: "contacts",
+				contacts: [
+					{
+						name: {
+							formatted_name: message.displayName,
+							first_name:
+								message.displayName.split(" ")[0] ?? message.displayName,
+						},
+						phones: [{ phone: `+${digits}`, type: "CELL", wa_id: digits }],
+					},
+				],
+			};
+		}
+		case "link-preview":
+			return {
+				...base,
+				type: "text",
+				text: { body: message.text, preview_url: true },
+			};
+		case "cta-buttons":
+			// Tratado em sendMetaMessage (pode gerar várias mensagens).
+			return buildMetaCtaPayloads(to, message)[0] as Record<string, unknown>;
 		case "template": {
 			const name = message.name.trim();
 			const languageCode = message.languageCode.trim();

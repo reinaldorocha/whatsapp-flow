@@ -1,7 +1,7 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Badge } from "@whatsapp-flow/ui/components/badge";
-import { buttonVariants } from "@whatsapp-flow/ui/components/button";
+import { Button, buttonVariants } from "@whatsapp-flow/ui/components/button";
 import {
 	Card,
 	CardContent,
@@ -23,11 +23,13 @@ import {
 	Inbox,
 	Loader2,
 	MessageSquare,
+	RotateCcw,
 	Smartphone,
 	User,
 	XCircle,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { toast } from "sonner";
 import { useActiveOrganization } from "@/components/active-organization";
 import { useFlowLogSSE } from "@/hooks/use-flow-log-sse";
 import { useTRPC } from "@/utils/trpc";
@@ -87,7 +89,8 @@ const statusLabels: Record<string, string> = {
 };
 
 const triggerSourceLabels: Record<string, string> = {
-	getfy: "Getfy",
+	reexecucao: "Reexecução",
+	getfy: "Getfy (checkout)",
 	instagram: "Instagram",
 	message: "Mensagem",
 	schedule: "Agendamento",
@@ -195,6 +198,17 @@ function LogDetailPanel({
 	const { data: log } = useSuspenseQuery(
 		trpc.flowLog.getById.queryOptions({ id: logId, tenantId: organization.id }),
 	);
+	const reexecutarMut = useMutation(
+		trpc.fluxoFerramentas.reexecutar.mutationOptions({
+			onSuccess: (data) =>
+				toast.success(
+					data.status === "failed"
+						? `Reexecução falhou: ${data.error ?? ""}`
+						: "Execução reexecutada com os mesmos dados",
+				),
+			onError: (error) => toast.error(error.message),
+		}),
+	);
 	const { data: timeline } = useSuspenseQuery(
 		trpc.flowLog.timeline.queryOptions({
 			id: logId,
@@ -234,8 +248,29 @@ function LogDetailPanel({
 			<CardHeader className="border-b px-4 py-4">
 				<CardTitle className="text-sm">Detalhes da execução</CardTitle>
 				<p className="font-mono text-muted-foreground text-xs">
-					{log.contactNumber}
+					{log.contactNumber ?? log.contactKey}
 				</p>
+				<Button
+					size="sm"
+					variant="outline"
+					className="mt-2 h-7 w-fit text-xs"
+					disabled={reexecutarMut.isPending}
+					onClick={() => {
+						if (
+							window.confirm(
+								"Reexecutar esta execução com o mesmo contato e as mesmas variáveis? As mensagens/e-mails serão enviados de verdade.",
+							)
+						) {
+							reexecutarMut.mutate({
+								tenantId: organization.id,
+								executionLogId: log.id,
+							});
+						}
+					}}
+				>
+					<RotateCcw className="size-3.5" />
+					{reexecutarMut.isPending ? "Reexecutando..." : "Reexecutar"}
+				</Button>
 			</CardHeader>
 			<CardContent className="space-y-4 p-4">
 				<div className="space-y-2">

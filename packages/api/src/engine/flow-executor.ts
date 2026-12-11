@@ -30,6 +30,7 @@ import {
 } from "@whatsapp-flow/whatsapp";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { sendGenericEmail } from "../email";
+import { createGuardedInstagramClient } from "../instagram/guard";
 import {
 	executeInstagramNode,
 	getInstagramBranchOptions,
@@ -37,6 +38,7 @@ import {
 	type InstagramExecutionContext,
 	isInstagramNodeType,
 } from "../instagram/node-actions";
+import { getActivePauseForFlowContact } from "../instagram/pause";
 import {
 	createInstagramClientFromEnv,
 	decryptInstagramToken,
@@ -61,6 +63,18 @@ import {
 	waitTimeoutJobIdempotencyKey,
 	waitWarningJobIdempotencyKey,
 } from "./job-types";
+import {
+	buildCtaFallbackText,
+	buildLinkPreviewText,
+	buildVCard,
+	ctaCopyCodes,
+	parseCtaButtons,
+	type RecipientConfig,
+	resolveRecipientJid,
+	validateContactCard,
+	validateLinkPreview,
+	validateStickerUrl,
+} from "./whatsapp-node-actions";
 
 type FlowNode = {
 	id: string;
@@ -146,7 +160,8 @@ type TriggerSource =
 	| "webhook"
 	| "session"
 	| "getfy"
-	| "instagram";
+	| "instagram"
+	| "reexecucao";
 
 type FlowExecutionEventInput = {
 	executionLogId: string;
@@ -552,8 +567,34 @@ function flowContactRef(ctx: ExecutionContext): FlowContactRef {
 		deviceId: ctx.deviceId,
 		contactKey: ctx.contactKey,
 		contactNumber: ctx.contactNumber,
-		replyJid: ctx.replyJid,
+		// Execução só por e-mail (sem telefone): a identidade email:<e-mail>
+		// também é o jid do contato, para tags funcionarem.
+		replyJid: ctx.replyJid || ctx.contactKey,
 	};
+}
+
+/**
+ * Destinatário de um bloco de envio (cliente, grupo ou número fixo).
+ * Retorna o JID ou registra o resultado e retorna null: sem telefone e
+ * destinatário cliente = bloco ignorado com sucesso (fluxo só-e-mail
+ * segue); grupo/número inválido = erro do bloco.
+ */
+function resolveNodeRecipient(
+	node: FlowNode,
+	ctx: ExecutionContext,
+): { jid: string; descricao: string } | null {
+	const config = node.data as RecipientConfig;
+	const resolution = resolveRecipientJid(config, ctx.replyJid);
+	if (resolution.ok) return resolution;
+	const semTelefone =
+		!ctx.replyJid && (config.recipientType ?? "contato") === "contato";
+	ctx.nodeResults.push({
+		nodeId: node.id,
+		status: semTelefone ? "success" : "error",
+		output: semTelefone ? "ignorado:sem_telefone" : undefined,
+		error: semTelefone ? undefined : resolution.error,
+	});
+	return null;
 }
 
 /** Reconstrói o contexto Instagram a partir das variáveis do fluxo. */
@@ -588,6 +629,11 @@ const WHATSAPP_ONLY_NODE_TYPES = new Set([
 	"send-quick-reply",
 	"send-poll",
 	"forward",
+	// Blocos do ZapRei (itens 14–16).
+	"send-cta-buttons",
+	"send-sticker",
+	"send-contact-card",
+	"send-link-preview",
 ]);
 
 async function executeNode(node: FlowNode, ctx: ExecutionContext) {
@@ -625,7 +671,18 @@ async function executeNode(node: FlowNode, ctx: ExecutionContext) {
 				nodeId: node.id,
 				context: ctx.instagram ?? null,
 				accessToken: ctx.instagramAccessToken ?? null,
-				client: createInstagramClientFromEnv(),
+				// Proteções de envio IG (janela de 24h, teto de 200 DMs/hora,
+				// opt-out) + registro na caixa de entrada do Instagram.
+				client: ctx.instagram
+					? createGuardedInstagramClient({
+							db,
+							base: createInstagramClientFromEnv(),
+							accountId: ctx.instagram.accountId,
+							deviceId: ctx.deviceId,
+							igsid: ctx.instagram.igsid,
+							kind: "automacao",
+						})
+					: createInstagramClientFromEnv(),
 				render: (text) => resolveTemplate(text, ctx),
 			});
 			if (result.usedPrivateReply && ctx.instagram) {
@@ -648,18 +705,242 @@ async function executeNode(node: FlowNode, ctx: ExecutionContext) {
 			});
 			return result.ok;
 		}
+		// Execução só por e-mail (sem telefone, ex.: carrinho abandonado):
+		// blocos de WhatsApp para o cliente são ignorados e o fluxo segue
+		// para e-mail/tags. Blocos com destinatário grupo/número (aviso)
+		// continuam enviando — eles tratam o destinatário no próprio case.
+		if (
+			!jid &&
+			WHATSAPP_ONLY_NODE_TYPES.has(type) &&
+			![
+				"send-text",
+				"send-cta-buttons",
+				"send-sticker",
+				"send-contact-card",
+				"send-link-preview",
+			].includes(type)
+		) {
+			ctx.nodeResults.push({
+				nodeId: node.id,
+				status: "success",
+				output: "ignorado:sem_telefone",
+			});
+			return true;
+		}
 		switch (type) {
 			case "send-text": {
+				const recipient = resolveNodeRecipient(node, ctx);
+				if (!recipient)
+					return (
+						ctx.nodeResults[ctx.nodeResults.length - 1]?.status === "success"
+					);
 				const text = resolveTemplate(String(data.text ?? ""), ctx);
-				const sendResult = await sendDeviceMessage(ctx.deviceId, jid, {
-					type: "text",
-					text,
-				});
-				void recordOutboundMessage(ctx, "text", text, undefined, sendResult);
+				const sendResult = await sendDeviceMessage(
+					ctx.deviceId,
+					recipient.jid,
+					{ type: "text", text },
+				);
+				if (recipient.descricao === "contato") {
+					void recordOutboundMessage(ctx, "text", text, undefined, sendResult);
+				}
 				ctx.nodeResults.push({
 					nodeId: node.id,
 					status: "success",
-					output: text,
+					output:
+						recipient.descricao === "contato"
+							? text
+							: `${recipient.descricao}: ${text}`,
+				});
+				return true;
+			}
+			case "send-cta-buttons": {
+				const recipient = resolveNodeRecipient(node, ctx);
+				if (!recipient)
+					return (
+						ctx.nodeResults[ctx.nodeResults.length - 1]?.status === "success"
+					);
+				const buttons = parseCtaButtons(
+					(Array.isArray(data.ctaButtons) ? data.ctaButtons : []).map(
+						(button) => {
+							const record = button as Record<string, unknown>;
+							return {
+								...record,
+								label: resolveTemplate(String(record.label ?? ""), ctx),
+								value: resolveTemplate(String(record.value ?? ""), ctx),
+							};
+						},
+					),
+				);
+				if (buttons.length === 0) {
+					ctx.nodeResults.push({
+						nodeId: node.id,
+						status: "error",
+						error:
+							"O bloco Botões copiar/link precisa de pelo menos um botão válido (rótulo + código ou URL https)",
+					});
+					return false;
+				}
+				const message = {
+					bodyText: resolveTemplate(String(data.bodyText ?? ""), ctx),
+					footerText: data.footerText
+						? resolveTemplate(String(data.footerText), ctx)
+						: undefined,
+					buttons,
+				};
+				const sendResult = await sendDeviceMessage(
+					ctx.deviceId,
+					recipient.jid,
+					{
+						type: "cta-buttons",
+						...message,
+						fallbackText: buildCtaFallbackText(message),
+						copyCodes: ctaCopyCodes(message),
+					},
+				);
+				if (recipient.descricao === "contato") {
+					void recordOutboundMessage(
+						ctx,
+						"text",
+						message.bodyText,
+						{ ctaButtons: buttons.map((b) => b.kind) },
+						sendResult,
+					);
+				}
+				ctx.nodeResults.push({
+					nodeId: node.id,
+					status: "success",
+					output: `botoes:${sendResult.ctaMode ?? sendResult.provider}:${buttons
+						.map((b) => `${b.kind}:${b.label}`)
+						.join(",")}`,
+				});
+				return true;
+			}
+			case "send-sticker": {
+				const recipient = resolveNodeRecipient(node, ctx);
+				if (!recipient)
+					return (
+						ctx.nodeResults[ctx.nodeResults.length - 1]?.status === "success"
+					);
+				const url = resolveTemplate(String(data.mediaUrl ?? ""), ctx);
+				const invalid = validateStickerUrl(url);
+				if (invalid) {
+					ctx.nodeResults.push({
+						nodeId: node.id,
+						status: "error",
+						error: invalid,
+					});
+					return false;
+				}
+				const sendResult = await sendDeviceMessage(
+					ctx.deviceId,
+					recipient.jid,
+					{ type: "sticker", url },
+				);
+				if (recipient.descricao === "contato") {
+					void recordOutboundMessage(
+						ctx,
+						"sticker",
+						url,
+						undefined,
+						sendResult,
+					);
+				}
+				ctx.nodeResults.push({
+					nodeId: node.id,
+					status: "success",
+					output: `figurinha:${url}`,
+				});
+				return true;
+			}
+			case "send-contact-card": {
+				const recipient = resolveNodeRecipient(node, ctx);
+				if (!recipient)
+					return (
+						ctx.nodeResults[ctx.nodeResults.length - 1]?.status === "success"
+					);
+				const card = {
+					fullName: resolveTemplate(String(data.contactName ?? ""), ctx),
+					phone: resolveTemplate(String(data.contactPhone ?? ""), ctx),
+					organization: data.contactOrganization
+						? resolveTemplate(String(data.contactOrganization), ctx)
+						: undefined,
+					email: data.contactEmail
+						? resolveTemplate(String(data.contactEmail), ctx)
+						: undefined,
+				};
+				const invalid = validateContactCard(card);
+				if (invalid) {
+					ctx.nodeResults.push({
+						nodeId: node.id,
+						status: "error",
+						error: invalid,
+					});
+					return false;
+				}
+				const sendResult = await sendDeviceMessage(
+					ctx.deviceId,
+					recipient.jid,
+					{
+						type: "contact-card",
+						displayName: card.fullName,
+						phone: card.phone,
+						vcard: buildVCard(card),
+					},
+				);
+				if (recipient.descricao === "contato") {
+					void recordOutboundMessage(
+						ctx,
+						"contact",
+						card.fullName,
+						undefined,
+						sendResult,
+					);
+				}
+				ctx.nodeResults.push({
+					nodeId: node.id,
+					status: "success",
+					output: `contato:${card.fullName}`,
+				});
+				return true;
+			}
+			case "send-link-preview": {
+				const recipient = resolveNodeRecipient(node, ctx);
+				if (!recipient)
+					return (
+						ctx.nodeResults[ctx.nodeResults.length - 1]?.status === "success"
+					);
+				const link = {
+					url: resolveTemplate(String(data.linkUrl ?? ""), ctx),
+					text: resolveTemplate(String(data.text ?? ""), ctx),
+					title: data.linkTitle
+						? resolveTemplate(String(data.linkTitle), ctx)
+						: undefined,
+					description: data.linkDescription
+						? resolveTemplate(String(data.linkDescription), ctx)
+						: undefined,
+				};
+				const invalid = validateLinkPreview(link);
+				if (invalid) {
+					ctx.nodeResults.push({
+						nodeId: node.id,
+						status: "error",
+						error: invalid,
+					});
+					return false;
+				}
+				const text = buildLinkPreviewText(link);
+				const sendResult = await sendDeviceMessage(
+					ctx.deviceId,
+					recipient.jid,
+					{ ...link, type: "link-preview", text },
+				);
+				if (recipient.descricao === "contato") {
+					void recordOutboundMessage(ctx, "text", text, undefined, sendResult);
+				}
+				ctx.nodeResults.push({
+					nodeId: node.id,
+					status: "success",
+					output: `link:${link.url}`,
 				});
 				return true;
 			}
@@ -2405,6 +2686,17 @@ export async function resumeWaitingSession(
 		jid: replyJid,
 		number: contactNumber,
 	});
+	// Pausa humana: não consome a sessão em espera.
+	if (
+		await getActivePauseForFlowContact(db, {
+			deviceId,
+			contactKey,
+			contactNumber: contactNumber || null,
+			replyJid,
+		})
+	) {
+		return null;
+	}
 	const [waiting] = await db
 		.select()
 		.from(flowSession)
@@ -2447,6 +2739,18 @@ export async function resumeWaitingSessionById(
 		.limit(1);
 
 	if (!waiting || (expectedDeviceId && waiting.deviceId !== expectedDeviceId)) {
+		return null;
+	}
+
+	// Pausa humana: não consome a sessão em espera.
+	if (
+		await getActivePauseForFlowContact(db, {
+			deviceId: waiting.deviceId,
+			contactKey: waiting.contactKey,
+			contactNumber: waiting.contactNumber,
+			replyJid,
+		})
+	) {
 		return null;
 	}
 
@@ -2873,6 +3177,26 @@ export async function continueFlowExecution(
 		return { status: "skipped", logId: input.executionLogId };
 	}
 
+	// Pausa humana: a continuação agendada (delay/follow-up) não envia
+	// enquanto o contato estiver pausado; a execução é encerrada aqui.
+	const continuationPause = await getActivePauseForFlowContact(db, {
+		deviceId: input.deviceId,
+		contactKey: input.contactKey,
+		contactNumber: input.contactNumber,
+		replyJid: input.replyJid,
+	});
+	if (continuationPause) {
+		await persistProgress(
+			input.executionLogId,
+			nodeResults,
+			continuationPause.reason
+				? `Automação pausada para este contato: ${continuationPause.reason}`
+				: "Automação pausada para este contato (atendimento humano)",
+			"failed",
+		);
+		return { status: "skipped", logId: input.executionLogId };
+	}
+
 	const [flowRow] = await db
 		.select()
 		.from(flow)
@@ -2950,8 +3274,12 @@ export async function continueFlowExecution(
 	const edges = (flowRow.edges ?? []) as FlowEdge[];
 	const replyJid =
 		input.replyJid ??
-		(input.contactNumber ? `${input.contactNumber}@s.whatsapp.net` : undefined);
-	if (!replyJid) {
+		(input.contactNumber
+			? `${input.contactNumber}@s.whatsapp.net`
+			: variables._sem_whatsapp === "1"
+				? ""
+				: undefined);
+	if (replyJid === undefined) {
 		return {
 			status: "failed",
 			logId: input.executionLogId,
@@ -3112,8 +3440,12 @@ export async function executeFlow(
 	}
 	const replyJid =
 		options.replyJid ??
-		(contactNumber ? `${contactNumber}@s.whatsapp.net` : undefined);
-	if (!replyJid) {
+		(contactNumber
+			? `${contactNumber}@s.whatsapp.net`
+			: options.variables?._sem_whatsapp === "1"
+				? ""
+				: undefined);
+	if (replyJid === undefined) {
 		return { status: "failed", error: "Reply JID is required" };
 	}
 	const contactKey =
@@ -3128,6 +3460,23 @@ export async function executeFlow(
 	if (!triggerNode) return { status: "skipped", error: "Flow has no trigger" };
 	if (!flowRow.deviceId)
 		return { status: "failed", error: "Flow has no device" };
+
+	// Pausa humana por contato: nenhum canal dispara automação enquanto
+	// durar (WhatsApp, Instagram, Getfy/webhook, agendamento).
+	const activePause = await getActivePauseForFlowContact(db, {
+		deviceId: flowRow.deviceId,
+		contactKey,
+		contactNumber,
+		replyJid,
+	});
+	if (activePause) {
+		return {
+			status: "skipped",
+			error: activePause.reason
+				? `Automação pausada para este contato: ${activePause.reason}`
+				: "Automação pausada para este contato (atendimento humano)",
+		};
+	}
 
 	if (
 		triggerSource === "schedule" &&
@@ -3165,6 +3514,8 @@ export async function executeFlow(
 			triggerSource,
 			status: "running",
 			nodeResults: [],
+			// Variáveis iniciais p/ reexecutar a execução depois (item 16).
+			variables: { ...(options.variables ?? {}) },
 			startedAt: new Date(),
 		})
 		.returning({

@@ -426,7 +426,7 @@ describe("OAuth (mock)", () => {
 			sendPublicCommentReply: async () => ({ id: null }),
 			sendReaction: async () => ({ messageId: null }),
 			listMedia: async () => [],
-		};
+		} as unknown as import("./client").InstagramClient;
 		const { account: saved } = await completeInstagramOAuth({
 			store,
 			client,

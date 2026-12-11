@@ -64,6 +64,13 @@ import type {
 	WebhookHeader,
 } from "./flow-nodes";
 import { MediaUpload } from "./media-upload";
+import {
+	ContactCardConfig,
+	CtaButtonsConfig,
+	LinkPreviewConfig,
+	RecipientSelector,
+	StickerConfig,
+} from "./node-config-zap";
 
 interface NodeConfigPanelProps {
 	node: Node | null;
@@ -487,7 +494,23 @@ function getFlowVariables(
 	edges?: Edge[],
 	currentNodeId?: string,
 ): string[] {
-	const vars = new Set(["contact.number", "message.text"]);
+	const vars = new Set([
+		"contact.number",
+		"message.text",
+		// Variáveis do Getfy (fluxos disparados por evento do checkout).
+		"nome",
+		"email",
+		"telefone",
+		"produto",
+		"oferta",
+		"valor_formatado",
+		"pedido_id",
+		"pix_copia_e_cola",
+		"boleto_codigo",
+		"boleto_url",
+		"checkout_url",
+		"link_acesso",
+	]);
 	const upstreamNodeIds = getUpstreamNodeIds(currentNodeId, edges);
 
 	for (const node of allNodes ?? []) {
@@ -521,6 +544,46 @@ function getVariableMeta(variable: string) {
 			description: "Texto da mensagem recebida",
 		};
 	}
+
+	const getfyMeta: Record<string, { label: string; description: string }> = {
+		nome: { label: "Nome do cliente (Getfy)", description: "Nome no pedido" },
+		email: {
+			label: "E-mail do cliente (Getfy)",
+			description: "E-mail no pedido",
+		},
+		telefone: { label: "Telefone (Getfy)", description: "Telefone no pedido" },
+		produto: { label: "Produto (Getfy)", description: "Nome do produto" },
+		oferta: { label: "Oferta (Getfy)", description: "Nome da oferta/plano" },
+		valor_formatado: {
+			label: "Valor formatado (Getfy)",
+			description: "Ex.: R$ 197,00",
+		},
+		pedido_id: {
+			label: "ID do pedido (Getfy)",
+			description: "Número do pedido",
+		},
+		pix_copia_e_cola: {
+			label: "Pix copia e cola (Getfy)",
+			description: "Código do Pix gerado",
+		},
+		boleto_codigo: {
+			label: "Linha digitável (Getfy)",
+			description: "Código do boleto",
+		},
+		boleto_url: {
+			label: "Link do boleto (Getfy)",
+			description: "PDF do boleto",
+		},
+		checkout_url: {
+			label: "Link do checkout (Getfy)",
+			description: "Para concluir a compra",
+		},
+		link_acesso: {
+			label: "Link de acesso (Getfy)",
+			description: "Área de membros (evento envio de acesso, sem senha)",
+		},
+	};
+	if (getfyMeta[variable]) return getfyMeta[variable];
 
 	if (variable.startsWith("variables.")) {
 		return {
@@ -3302,12 +3365,14 @@ function TriggerConfigForm({
 
 function MessageConfigForm({
 	data,
+	deviceId,
 	onUpdate,
 	allNodes,
 	edges,
 	currentNodeId,
 }: {
 	data: MessageNodeData;
+	deviceId?: string | null;
 	onUpdate: (d: Partial<FlowNodeData>) => void;
 	allNodes?: Node[];
 	edges?: Edge[];
@@ -3316,12 +3381,39 @@ function MessageConfigForm({
 	switch (data.nodeType) {
 		case "send-text":
 			return (
-				<SendTextConfig
+				<div className="flex flex-col gap-2">
+					<SendTextConfig
+						data={data}
+						onUpdate={onUpdate}
+						allNodes={allNodes}
+						edges={edges}
+						currentNodeId={currentNodeId}
+					/>
+					<RecipientSelector
+						data={data}
+						deviceId={deviceId}
+						onUpdate={onUpdate}
+					/>
+				</div>
+			);
+		case "send-sticker":
+			return (
+				<StickerConfig data={data} deviceId={deviceId} onUpdate={onUpdate} />
+			);
+		case "send-contact-card":
+			return (
+				<ContactCardConfig
 					data={data}
+					deviceId={deviceId}
 					onUpdate={onUpdate}
-					allNodes={allNodes}
-					edges={edges}
-					currentNodeId={currentNodeId}
+				/>
+			);
+		case "send-link-preview":
+			return (
+				<LinkPreviewConfig
+					data={data}
+					deviceId={deviceId}
+					onUpdate={onUpdate}
 				/>
 			);
 		case "send-image":
@@ -3343,12 +3435,18 @@ function MessageConfigForm({
 
 function InteractiveConfigForm({
 	data,
+	deviceId,
 	onUpdate,
 }: {
 	data: InteractiveNodeData;
+	deviceId?: string | null;
 	onUpdate: (d: Partial<FlowNodeData>) => void;
 }) {
 	switch (data.nodeType) {
+		case "send-cta-buttons":
+			return (
+				<CtaButtonsConfig data={data} deviceId={deviceId} onUpdate={onUpdate} />
+			);
 		case "send-button":
 			return <InteractiveButtonsConfig data={data} onUpdate={onUpdate} />;
 		case "send-list":
@@ -3547,6 +3645,7 @@ export function NodeConfigPanel({
 			configForm = (
 				<MessageConfigForm
 					data={data as MessageNodeData}
+					deviceId={deviceId}
 					onUpdate={handleUpdate}
 					allNodes={allNodes}
 					edges={edges}
@@ -3558,6 +3657,7 @@ export function NodeConfigPanel({
 			configForm = (
 				<InteractiveConfigForm
 					data={data as InteractiveNodeData}
+					deviceId={deviceId}
 					onUpdate={handleUpdate}
 				/>
 			);

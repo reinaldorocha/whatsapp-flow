@@ -20,6 +20,13 @@ import {
 	upsertFlowNodeSecret,
 	WEBHOOK_AUTH_SECRET_KEY,
 } from "../engine/flow-node-secrets";
+import {
+	parseCtaButtons,
+	resolveRecipientJid,
+	validateContactCard,
+	validateLinkPreview,
+	validateStickerUrl,
+} from "../engine/whatsapp-node-actions";
 import { organizationPermissionProcedure, router } from "../index";
 import { getInstagramBranchOptions } from "../instagram/node-actions";
 
@@ -813,12 +820,91 @@ function validatePollConfiguration(node: FlowNode): FlowGraphDiagnostic[] {
 	return diagnostics;
 }
 
+function validateZapNode(node: FlowNode): FlowGraphDiagnostic[] {
+	const data = node.data ?? {};
+	const issue = (message: string): FlowGraphDiagnostic[] => [
+		{ issueCode: "zap_node_invalid", message, nodeId: node.id },
+	];
+	// Valores com {{variavel}} só são conferidos na execução.
+	const hasTemplate = (value: unknown) =>
+		typeof value === "string" && value.includes("{{");
+	switch (node.type) {
+		case "send-cta-buttons": {
+			const raw = Array.isArray(data.ctaButtons) ? data.ctaButtons : [];
+			const filled = raw.filter((button) => {
+				const record = button as Record<string, unknown>;
+				return (
+					String(record.label ?? "").trim() && String(record.value ?? "").trim()
+				);
+			});
+			if (filled.length === 0)
+				return issue(
+					"O bloco Botões copiar/link precisa de pelo menos um botão com rótulo e código/URL",
+				);
+			if (
+				parseCtaButtons(raw).length === 0 &&
+				!filled.some((b) => hasTemplate((b as Record<string, unknown>).value))
+			)
+				return issue(
+					"Botão de link precisa de URL https válida (ou variável {{...}})",
+				);
+			break;
+		}
+		case "send-sticker":
+			if (!hasTemplate(data.mediaUrl)) {
+				const invalid = validateStickerUrl(String(data.mediaUrl ?? ""));
+				if (invalid) return issue(invalid);
+			}
+			break;
+		case "send-contact-card":
+			if (!hasTemplate(data.contactPhone)) {
+				const invalid = validateContactCard({
+					fullName: String(data.contactName ?? ""),
+					phone: String(data.contactPhone ?? ""),
+				});
+				if (invalid) return issue(invalid);
+			}
+			break;
+		case "send-link-preview":
+			if (!hasTemplate(data.linkUrl)) {
+				const invalid = validateLinkPreview({
+					url: String(data.linkUrl ?? ""),
+					text: String(data.text ?? ""),
+				});
+				if (invalid) return issue(invalid);
+			}
+			break;
+		default:
+			break;
+	}
+	if (
+		[
+			"send-text",
+			"send-cta-buttons",
+			"send-sticker",
+			"send-contact-card",
+			"send-link-preview",
+		].includes(node.type ?? "") &&
+		data.recipientType &&
+		data.recipientType !== "contato"
+	) {
+		const resolution = resolveRecipientJid(
+			data as Parameters<typeof resolveRecipientJid>[0],
+			"5511999999999@s.whatsapp.net",
+		);
+		if (!resolution.ok) return issue(resolution.error);
+	}
+	return [];
+}
+
 export function validateFlowGraphDiagnostics(
 	nodes: FlowNode[],
 	edges: FlowEdge[],
 ): FlowGraphDiagnostic[] {
 	const diagnostics: FlowGraphDiagnostic[] = [];
 	for (const node of nodes) {
+		// Blocos do ZapRei (itens 14–16): configuração mínima válida.
+		diagnostics.push(...validateZapNode(node));
 		if (!isInteractiveNode(node.type)) continue;
 		if (node.type === "send-poll") {
 			diagnostics.push(...validatePollConfiguration(node));

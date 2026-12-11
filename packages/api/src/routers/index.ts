@@ -1,15 +1,20 @@
 import { protectedProcedure, publicProcedure, router } from "../index";
 import { auditRouter } from "./audit";
+import { campaignRouter } from "./campaign";
 import { channelRouter } from "./channel";
 import { contactRouter } from "./contact";
+import { contactPauseRouter } from "./contact-pause";
 import { deviceRouter } from "./device";
 import { flowRouter } from "./flow";
 import { flowLogRouter } from "./flow-log";
 import { flowSessionRouter } from "./flow-session";
+import { fluxoFerramentasRouter } from "./fluxo-ferramentas";
 import { getfyRouter } from "./getfy";
 import { groupRouter } from "./group";
 import { inboxRouter } from "./inbox";
 import { instagramRouter } from "./instagram";
+import { instagramExtrasRouter } from "./instagram-extras";
+import { instagramInboxRouter } from "./instagram-inbox";
 import { mediaRouter } from "./media";
 import { organizationRouter } from "./organization";
 import { rbacRouter } from "./rbac";
@@ -36,13 +41,18 @@ export const appRouter = router({
 	flow: flowRouter,
 	flowLog: flowLogRouter,
 	flowSession: flowSessionRouter,
+	fluxoFerramentas: fluxoFerramentasRouter,
 	inbox: inboxRouter,
 	media: mediaRouter,
 	organization: organizationRouter,
 	rbac: rbacRouter,
 	webhook: webhookRouter,
 	getfy: getfyRouter,
+	campaign: campaignRouter,
 	instagram: instagramRouter,
+	instagramExtras: instagramExtrasRouter,
+	instagramInbox: instagramInboxRouter,
+	contactPause: contactPauseRouter,
 	settings: settingsRouter,
 	tenant: tenantRouter,
 	user: userRouter,

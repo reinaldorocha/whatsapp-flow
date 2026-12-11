@@ -152,11 +152,10 @@ botão “Renovar token” na tela).
 
 ## Limitações importantes
 
-- **Janela de 24h**: a Meta só permite responder DM dentro de 24h da última
-  mensagem da pessoa (fora isso, só com tags de mensagem aprovadas, que não
-  usamos). Resposta privada a comentário tem prazo próprio (7 dias) e é
-  **uma por comentário**. Fluxos com delay longo podem falhar no envio —
-  o erro fica registrado no log de execução do fluxo.
+- **Janela de 24h e teto de envio**: o sistema bloqueia DM fora da
+  janela de 24h da última interação da pessoa e acima de 200 DMs/hora
+  por conta (ver "Proteções de envio" abaixo). Resposta privada a
+  comentário tem prazo próprio (7 dias) e é **uma por comentário**.
 - **Revisão do app (App Review)**: sem aprovação da Meta, só contas com
   função no app (admin/desenvolvedor/testador) conseguem conectar e receber
   webhooks. Para usar com clientes, submeta as permissões
@@ -172,16 +171,55 @@ botão “Renovar token” na tela).
   `INSTAGRAM_APP_SECRET` está configurado (em produção, sempre). Eventos
   repetidos da Meta são deduplicados pelo ID do comentário/mensagem.
 
-## O que ficou de fora desta fase (do UaiFlow)
+## Frente Instagram: operação do dia a dia
 
-- Publicação de conteúdo (feed, reels, stories, carrossel) e tela de
-  conteúdo — o escopo já é pedido no OAuth para não precisar reconectar
-  depois.
-- Menu persistente e ice breakers do Messenger Profile.
-- Caixa de entrada própria do Instagram e resposta manual pela tela
-  (a conversa continua no app do Instagram; execuções ficam nos logs do
-  fluxo e nos eventos recentes da tela do Instagram).
-- Automação padrão/opt-in/opt-out configuráveis por perfil e pausa humana
-  por contato (o opt-out por palavra-chave já funciona).
-- Importação/exportação de automação em JSON do UaiFlow: os fluxos antigos
-  precisam ser remontados no editor (gatilho + blocos equivalentes existem).
+- **Fluxo padrão (boas-vindas)**: na tela do Instagram, por conta, escolha
+  um fluxo ativo publicado na conta e ligue. DM ou toque em botão sem
+  palavra-chave correspondente cai nele. O modelo "Boas-vindas" já vem
+  pronto na galeria.
+- **Opt-in/opt-out configuráveis**: palavras extras (ou só as suas, sem as
+  padrão "parar/sair/começar/voltar"), confirmação enviada na DM e fluxo
+  opcional ao parar/voltar (ex.: etiquetar). Pedir para parar funciona
+  mesmo com pausa humana ativa. Atenção: blocos de DM dentro do fluxo de
+  opt-out são bloqueados pela proteção de opt-out — use o texto de
+  confirmação para a despedida.
+- **Pausa humana por contato**: botão na tela de Contatos, na conversa do
+  Direct do Instagram ou automática por 24h ao responder manualmente.
+  Enquanto pausado, o motor não dispara fluxo, não retoma sessão e não
+  envia continuação agendada (delay/follow-up) para aquele contato, em
+  WhatsApp, Instagram, Getfy/webhook e agendamento.
+- **Caixa de entrada do Instagram** ("Direct do Instagram" no menu):
+  conversas, histórico (inclui comentários e envios bloqueados), painel
+  do contato com tags/seguidor/opt-out/pausa e resposta manual de DM.
+- **Modelos prontos**: galeria na tela do Instagram (comentário+seguidor,
+  DM com menu, story, boas-vindas, follow-up na janela de 24h, lead com
+  tag). Cria fluxo em rascunho na conta; ajuste e ative.
+- **Proteções de envio**: janela de 24h da Meta (DM só sai se a pessoa
+  interagiu — DM, story, toque em botão ou comentário — nas últimas 24h;
+  resposta privada a comentário é isenta da janela) e teto de 200 DMs
+  por hora por conta. Envio bloqueado fica registrado na conversa com o
+  motivo e o bloco do fluxo registra erro.
+- **Menu persistente e ice breakers**: monte na tela do Instagram e
+  publique na Meta com um clique (máx. 5 itens de menu, 4 perguntas). O
+  toque chega como DM com o payload configurado.
+- **Diagnóstico**: botão "Testar conexão agora" confere configuração do
+  servidor, validade do token, perfil, mídia, assinatura de webhook e
+  menu/ice breakers publicados, em pt-BR.
+- **Publicação de conteúdo**: feed, reel, story (imagem/vídeo) e
+  carrossel por URL pública https, agora ou agendado (job da fila +
+  varredura a cada 5 min). Vídeo pode levar minutos processando na Meta.
+- **Exportar/importar fluxo**: JSON no formato do CRM, sem segredos
+  (token de webhook e segredo do bloco Chamar webhook não viajam).
+  Importado nasce em rascunho, sem dispositivo.
+- **Páginas públicas**: `/privacidade/<organização>` e
+  `/exclusao-de-dados/<organização>` (id ou slug), com nome/contato
+  configuráveis na tela do Instagram — são as URLs para o App Review.
+
+## O que continua de fora
+
+- Importação do JSON de automação do UaiFlow/Supabase: os fluxos antigos
+  precisam ser remontados no editor ou exportados/importados entre
+  instalações deste CRM. Migração automática de dados do Supabase também
+  não existe (contas reconectam).
+- Upload de mídia para publicação: a publicação usa URL pública https
+  (a Meta baixa o arquivo); não há envio de arquivo do computador.
