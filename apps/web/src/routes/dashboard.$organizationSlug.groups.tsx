@@ -323,7 +323,12 @@ function GroupsPage() {
 						<DropdownMenu>
 							<DropdownMenuTrigger
 								render={
-									<Button variant="ghost" size="icon-xs" className="size-6" />
+									<Button
+										variant="ghost"
+										size="icon-xs"
+										className="size-6"
+										aria-label={`Mais ações do grupo ${row.subject}`}
+									/>
 								}
 							>
 								<MoreHorizontal className="size-3.5" />
@@ -486,6 +491,7 @@ function GroupsPage() {
 							<Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
 							<Input
 								className="h-8 pl-8 text-xs"
+								aria-label="Buscar grupos"
 								placeholder="Buscar grupos..."
 								value={search}
 								onChange={(e) => setSearch(e.target.value)}

@@ -9,7 +9,7 @@ import type * as React from "react";
 function Breadcrumb({ className, ...props }: React.ComponentProps<"nav">) {
 	return (
 		<nav
-			aria-label="breadcrumb"
+			aria-label="Trilha de navegação"
 			data-slot="breadcrumb"
 			className={cn(className)}
 			{...props}

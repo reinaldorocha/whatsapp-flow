@@ -40,6 +40,10 @@ export const instagramAccountSettings = pgTable(
 		accountId: text("account_id")
 			.notNull()
 			.references(() => instagramAccount.id, { onDelete: "cascade" }),
+		/** Canal ligado: desligado, eventos da conta não disparam automação (sem desconectar). */
+		channelActive: boolean("channel_active").default(true).notNull(),
+		/** Conta principal da organização (padrão em seletores/publicação). */
+		isDefault: boolean("is_default").default(false).notNull(),
 		/** Fluxo padrão (boas-vindas) p/ DM sem palavra-chave correspondente. */
 		defaultFlowId: text("default_flow_id").references(() => flow.id, {
 			onDelete: "set null",

@@ -164,6 +164,7 @@ export function SeletorParticipantes({
 			</Label>
 			<Input
 				className="h-8 text-xs"
+				aria-label="Buscar contato do dispositivo"
 				placeholder="Buscar contato do dispositivo..."
 				value={busca}
 				onChange={(event) => setBusca(event.target.value)}
@@ -206,6 +207,7 @@ export function SeletorParticipantes({
 			<div className="flex gap-2">
 				<Input
 					className="h-8 text-xs"
+					aria-label="Número do participante com DDI e DDD"
 					placeholder="Ou número com DDI e DDD (ex.: 5586999990000)"
 					value={numeroManual}
 					onChange={(event) => setNumeroManual(event.target.value)}
@@ -341,7 +343,12 @@ function SecaoConvite({
 			<h3 className="font-medium text-xs">Link de convite</h3>
 			{link ? (
 				<div className="flex gap-2">
-					<Input className="h-8 text-xs" readOnly value={link} />
+					<Input
+						aria-label="Link de convite"
+						className="h-8 text-xs"
+						readOnly
+						value={link}
+					/>
 					<Button
 						size="sm"
 						variant="outline"
@@ -414,6 +421,7 @@ function SecaoFoto({
 			<div className="flex flex-wrap gap-2">
 				<Input
 					className="h-8 min-w-48 flex-1 text-xs"
+					aria-label="Endereço https da imagem"
 					placeholder="Endereço https:// da imagem"
 					value={url}
 					onChange={(event) => setUrl(event.target.value)}
@@ -511,8 +519,11 @@ export function CriarGrupoDialog({
 						label="Dispositivo (QR Code conectado)"
 					/>
 					<div className="flex flex-col gap-1">
-						<Label className="text-xs">Nome do grupo</Label>
+						<Label htmlFor="novo-grupo-nome" className="text-xs">
+							Nome do grupo
+						</Label>
 						<Input
+							id="novo-grupo-nome"
 							className="h-8 text-xs"
 							value={nome}
 							maxLength={100}
@@ -609,8 +620,11 @@ export function CriarComunidadeDialog({
 						label="Dispositivo (QR Code conectado)"
 					/>
 					<div className="flex flex-col gap-1">
-						<Label className="text-xs">Nome da comunidade</Label>
+						<Label htmlFor="nova-comunidade-nome" className="text-xs">
+							Nome da comunidade
+						</Label>
 						<Input
+							id="nova-comunidade-nome"
 							className="h-8 text-xs"
 							value={nome}
 							maxLength={100}

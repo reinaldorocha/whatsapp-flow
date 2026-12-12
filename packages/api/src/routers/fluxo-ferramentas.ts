@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { flow, flowExecutionLog } from "@whatsapp-flow/db/schema/device";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
+import { normalizePhone } from "../contacts/phone";
 import { executeFlow } from "../engine/flow-executor";
 import { simulateFlow } from "../engine/whatsapp-node-actions";
 import { organizationPermissionProcedure, router } from "../index";
@@ -46,6 +47,81 @@ export const fluxoFerramentasRouter = router({
 				reply: input.reply,
 				phone: input.phone,
 			});
+		}),
+
+	/**
+	 * Teste REAL do fluxo (paridade ZapRei "testar fluxo"): envia de verdade
+	 * para o número informado, com variáveis fictícias. Separado do
+	 * simulador (que não envia). Exige confirmação explícita e fluxo ativo
+	 * publicado num dispositivo WhatsApp.
+	 */
+	testarReal: organizationPermissionProcedure("organization.flows.manage")
+		.input(
+			z.object({
+				tenantId: z.string().min(1),
+				flowId: z.string().min(1),
+				phone: z.string().min(8).max(30),
+				confirm: z.literal(true),
+				variables: z.record(z.string(), z.string()).default({}),
+			}),
+		)
+		.mutation(async ({ ctx, input }) => {
+			const phone = normalizePhone(input.phone);
+			if (!phone) {
+				throw new TRPCError({
+					code: "BAD_REQUEST",
+					message: "Informe um telefone válido com DDD para o teste real",
+				});
+			}
+			const [flowRow] = await ctx.db
+				.select()
+				.from(flow)
+				.where(
+					and(
+						eq(flow.id, input.flowId),
+						eq(flow.tenantId, ctx.organization.id),
+					),
+				)
+				.limit(1);
+			if (!flowRow) {
+				throw new TRPCError({
+					code: "NOT_FOUND",
+					message: "Fluxo não encontrado nesta organização",
+				});
+			}
+			if (flowRow.status !== "active" || !flowRow.deviceId) {
+				throw new TRPCError({
+					code: "BAD_REQUEST",
+					message:
+						"Para o teste real, o fluxo precisa estar ativo e publicado num dispositivo",
+				});
+			}
+			const execution = await executeFlow(
+				flowRow,
+				phone,
+				"Teste real do fluxo (número informado)",
+				{
+					triggerSource: "teste_real",
+					contactKey: phone,
+					variables: {
+						nome: "Maria Exemplo",
+						primeiro_nome: "Maria",
+						email: "maria@exemplo.com",
+						telefone: phone,
+						produto: "Produto Exemplo",
+						valor_formatado: "R$ 197,00",
+						pedido_id: "12345",
+						...input.variables,
+						_teste_real: "1",
+					},
+				},
+			);
+			return {
+				status: execution.status,
+				logId: execution.logId ?? null,
+				error: execution.error ?? null,
+				phone,
+			};
 		}),
 
 	/**

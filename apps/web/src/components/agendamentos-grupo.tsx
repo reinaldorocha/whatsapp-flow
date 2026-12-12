@@ -128,7 +128,14 @@ function formatarNoFuso(data: Date, timezone: string): string {
 }
 
 type Frequencia = "avulso" | "diario" | "semanal" | "mensal";
-type TipoMensagem = "texto" | "imagem" | "link";
+type TipoMensagem =
+	| "texto"
+	| "imagem"
+	| "link"
+	| "video"
+	| "audio"
+	| "documento"
+	| "figurinha";
 
 export function AgendamentosGrupo({ tenantId }: { tenantId: string }) {
 	const trpc = useTRPC();

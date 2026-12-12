@@ -48,7 +48,14 @@ export function PreviaMensagemCampanha({
 	fromAddress?: string | null;
 	/** Campanha de grupos: sem instrução PARAR na prévia. */
 	paraGrupos?: boolean;
-	messageType?: "texto" | "imagem" | "link";
+	messageType?:
+		| "texto"
+		| "imagem"
+		| "link"
+		| "video"
+		| "audio"
+		| "documento"
+		| "figurinha";
 	mediaUrl?: string;
 }) {
 	if (channel === "whatsapp") {

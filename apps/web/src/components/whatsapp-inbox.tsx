@@ -523,6 +523,7 @@ export function WhatsappInbox({
 						<div className="relative">
 							<Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
 							<Input
+								aria-label="Buscar conversas"
 								placeholder="Buscar por nome, número ou mensagem..."
 								value={search}
 								onChange={(e) => setSearch(e.target.value)}
@@ -710,6 +711,7 @@ export function WhatsappInbox({
 										) : null}
 										<div className="flex items-end gap-2">
 											<Textarea
+												aria-label="Responder manualmente"
 												placeholder="Responder manualmente... (Enter envia, Shift+Enter quebra linha)"
 												value={draft}
 												onChange={(e) => setDraft(e.target.value)}

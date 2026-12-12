@@ -93,10 +93,11 @@ function Field({
 	children: React.ReactNode;
 }) {
 	return (
-		<div className="flex flex-col gap-1">
+		// biome-ignore lint/a11y/noLabelWithoutControl: o controle vem em children e fica associado ao label
+		<label className="flex flex-col gap-1">
 			<span className="font-medium text-foreground/75 text-xs">{label}</span>
 			{children}
-		</div>
+		</label>
 	);
 }
 
@@ -510,6 +511,14 @@ function getFlowVariables(
 		"boleto_url",
 		"checkout_url",
 		"link_acesso",
+		"primeiro_nome",
+		"valor_pago_formatado",
+		"rotulo_pagamento",
+		"pix_qrcode",
+		"bumps_lista",
+		"bumps_nomes",
+		"bumps_total_formatado",
+		"itens_lista",
 		// Variáveis dos gatilhos de grupo do WhatsApp.
 		"grupo_nome",
 		"participante_nome",
@@ -1661,9 +1670,97 @@ function ConditionConfig({
 	currentNodeId?: string;
 }) {
 	const flowVars = getFlowVariables(allNodes, edges, currentNodeId);
+	const presets: Record<
+		string,
+		{ field: string; operator: LogicNodeData["operator"]; value: string }
+	> = {
+		metodo_pix: {
+			field: "variables.metodo_pagamento",
+			operator: "equals",
+			value: "pix",
+		},
+		metodo_cartao: {
+			field: "variables.metodo_pagamento",
+			operator: "equals",
+			value: "card",
+		},
+		metodo_boleto: {
+			field: "variables.metodo_pagamento",
+			operator: "equals",
+			value: "boleto",
+		},
+		evento_pix: {
+			field: "variables.evento",
+			operator: "equals",
+			value: "pix_gerado",
+		},
+		evento_pago: {
+			field: "variables.evento",
+			operator: "equals",
+			value: "pedido_pago",
+		},
+		status_pago: {
+			field: "variables.status_pedido",
+			operator: "equals",
+			value: "completed",
+		},
+		tem_telefone: {
+			field: "variables.telefone",
+			operator: "not-empty",
+			value: "",
+		},
+		tem_bumps: {
+			field: "variables.tem_bumps",
+			operator: "equals",
+			value: "sim",
+		},
+	};
 
 	return (
 		<>
+			<Field label="Condição pronta (Getfy)">
+				<Select
+					items={{
+						manual: "Manual (campo abaixo)",
+						metodo_pix: "Método de pagamento é Pix",
+						metodo_cartao: "Método de pagamento é cartão",
+						metodo_boleto: "Método de pagamento é boleto",
+						evento_pix: "Evento é Pix gerado",
+						evento_pago: "Evento é pedido pago",
+						status_pago: "Status registrado é pago/concluído",
+						tem_telefone: "Cliente tem telefone",
+						tem_bumps: "Comprou order bump",
+					}}
+					value="manual"
+					onValueChange={(value) => {
+						const preset = value ? presets[value] : undefined;
+						if (preset) onUpdate(preset);
+					}}
+				>
+					<SelectTrigger className="h-7 w-full text-xs" size="sm">
+						<SelectValue placeholder="Escolher condição pronta" />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value="manual">Manual (campo abaixo)</SelectItem>
+						<SelectItem value="metodo_pix">
+							Método de pagamento é Pix
+						</SelectItem>
+						<SelectItem value="metodo_cartao">
+							Método de pagamento é cartão
+						</SelectItem>
+						<SelectItem value="metodo_boleto">
+							Método de pagamento é boleto
+						</SelectItem>
+						<SelectItem value="evento_pix">Evento é Pix gerado</SelectItem>
+						<SelectItem value="evento_pago">Evento é pedido pago</SelectItem>
+						<SelectItem value="status_pago">
+							Status registrado é pago/concluído
+						</SelectItem>
+						<SelectItem value="tem_telefone">Cliente tem telefone</SelectItem>
+						<SelectItem value="tem_bumps">Comprou order bump</SelectItem>
+					</SelectContent>
+				</Select>
+			</Field>
 			<Field label="Campo">
 				<Select
 					items={Object.fromEntries(
@@ -1699,6 +1796,8 @@ function ConditionConfig({
 						contains: "contém",
 						"starts-with": "começa com",
 						regex: "regex",
+						"not-empty": "não está vazio",
+						empty: "está vazio",
 					}}
 					value={data.operator ?? "contains"}
 					onValueChange={(value) =>
@@ -1713,6 +1812,8 @@ function ConditionConfig({
 						<SelectItem value="contains">contém</SelectItem>
 						<SelectItem value="starts-with">começa com</SelectItem>
 						<SelectItem value="regex">regex</SelectItem>
+						<SelectItem value="not-empty">não está vazio</SelectItem>
+						<SelectItem value="empty">está vazio</SelectItem>
 					</SelectContent>
 				</Select>
 			</Field>

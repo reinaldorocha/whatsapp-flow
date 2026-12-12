@@ -138,7 +138,7 @@ function socketFake() {
 		removeProfilePicture: registrar("removeProfilePicture", undefined),
 		profilePictureUrl: registrar(
 			"profilePictureUrl",
-			"https://exemplo.com/foto.jpg",
+			"https://8.8.8.8/foto.jpg",
 		),
 		sendMessage: registrar("sendMessage", { key: { id: "msg-1" } }),
 	};
@@ -201,7 +201,7 @@ describe("gestão de grupo", () => {
 			descricao: "Nova descrição",
 		});
 		await servico.atualizarFotoGrupo("dev-1", GRUPO, {
-			url: "https://exemplo.com/logo.png",
+			url: "https://8.8.8.8/logo.png",
 		});
 		await servico.atualizarFotoGrupo("dev-1", GRUPO, {
 			base64: Buffer.from("img").toString("base64"),

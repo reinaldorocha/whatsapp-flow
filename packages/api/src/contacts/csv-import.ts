@@ -24,6 +24,8 @@ export type CsvContactRow = {
 	telefone: string;
 	email: string | null;
 	tags: string[];
+	/** Produtos comprados (coluna produtos): viram tag produto:<nome>. */
+	produtos: string[];
 };
 
 export type CsvIgnoredRow = {
@@ -40,7 +42,10 @@ export type CsvParseResult = {
 	totalLinhas: number;
 };
 
-const COLUMN_ALIASES: Record<string, "nome" | "telefone" | "email" | "tags"> = {
+const COLUMN_ALIASES: Record<
+	string,
+	"nome" | "telefone" | "email" | "tags" | "produtos"
+> = {
 	nome: "nome",
 	name: "nome",
 	cliente: "nome",
@@ -56,6 +61,9 @@ const COLUMN_ALIASES: Record<string, "nome" | "telefone" | "email" | "tags"> = {
 	tag: "tags",
 	etiquetas: "tags",
 	etiqueta: "tags",
+	produtos: "produtos",
+	produto: "produtos",
+	products: "produtos",
 };
 
 function splitCsvLine(line: string, delimiter: string): string[] {
@@ -140,7 +148,9 @@ export function parseContactsCsv(csv: string): CsvParseResult {
 		const line = lines[index] as string;
 		const linha = index + 1;
 		const cells = splitCsvLine(line, delimiter);
-		const get = (field: "nome" | "telefone" | "email" | "tags") => {
+		const get = (
+			field: "nome" | "telefone" | "email" | "tags" | "produtos",
+		) => {
 			const column = header.indexOf(field);
 			return column === -1 ? undefined : cells[column];
 		};
@@ -167,12 +177,18 @@ export function parseContactsCsv(csv: string): CsvParseResult {
 				conteudo: line.slice(0, 200),
 			});
 		}
+		const produtos = parseTagsCell(get("produtos"));
 		const row: CsvContactRow = {
 			linha,
 			nome: get("nome")?.trim() || null,
 			telefone,
 			email,
-			tags: parseTagsCell(get("tags")),
+			// Produto comprado vira tag produto:<nome> p/ segmento de campanha.
+			tags: [
+				...parseTagsCell(get("tags")),
+				...produtos.map((produto) => `produto:${produto}`.slice(0, 64)),
+			],
+			produtos,
 		};
 
 		const existing = byPhone.get(telefone);
@@ -182,6 +198,9 @@ export function parseContactsCsv(csv: string): CsvParseResult {
 			existing.nome = existing.nome ?? row.nome;
 			existing.email = existing.email ?? row.email;
 			existing.tags = parseTagsCell([...existing.tags, ...row.tags].join(","));
+			existing.produtos = parseTagsCell(
+				[...existing.produtos, ...row.produtos].join(","),
+			);
 		} else {
 			byPhone.set(telefone, row);
 		}

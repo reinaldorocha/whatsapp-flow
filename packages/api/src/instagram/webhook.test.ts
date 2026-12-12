@@ -106,14 +106,17 @@ describe("assinatura X-Hub-Signature-256", () => {
 			verifyInstagramSignature({ rawBody, signature: null, appSecret: secret }),
 		).toBe(false);
 	});
-	test("sem secret configurado aceita (ambiente de teste)", () => {
+	test("sem secret configurado recusa tudo (fail-closed)", () => {
 		expect(
 			verifyInstagramSignature({
 				rawBody,
 				signature: null,
 				appSecret: undefined,
 			}),
-		).toBe(true);
+		).toBe(false);
+		expect(
+			verifyInstagramSignature({ rawBody, signature, appSecret: "" }),
+		).toBe(false);
 	});
 });
 
@@ -299,6 +302,7 @@ describe("opt-out/opt-in e trigger_config", () => {
 			}),
 		).toEqual({
 			triggerKind: "instagram_dm",
+			triggerKinds: ["instagram_dm"],
 			keywords: ["ebook"],
 			matchType: "exact",
 			postId: null,
@@ -316,6 +320,7 @@ describe("opt-out/opt-in e trigger_config", () => {
 			}),
 		).toEqual({
 			triggerKind: "instagram_story",
+			triggerKinds: ["instagram_story"],
 			keywords: ["quero"],
 			matchType: "contains",
 			postId: "story-1",

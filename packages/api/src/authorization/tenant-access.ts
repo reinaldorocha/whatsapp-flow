@@ -7,6 +7,7 @@ import {
 } from "@whatsapp-flow/db/schema/device";
 import { tenant, tenantMember } from "@whatsapp-flow/db/schema/tenant";
 import { and, eq, or } from "drizzle-orm";
+import { getOrganizationPermissionKeys } from "./organization";
 
 type Database = ReturnType<typeof import("@whatsapp-flow/db").createDb>;
 
@@ -50,6 +51,49 @@ export async function requireTenantMembership(
 		throw new TRPCError({ code: "NOT_FOUND", message: "Tenant not found" });
 	}
 
+	return membership;
+}
+
+/**
+ * Permissões que autorizam AÇÕES de escrita/envio nas rotas novas
+ * (campanhas, disparo/agendamento de grupo, resposta manual nas caixas
+ * de entrada, pausa de contato). Papéis de leitura (viewer/auditor, o
+ * padrão de quem entra por convite) só têm *.read e ficam de fora:
+ * sem este gate, um convidado viewer podia disparar campanha e mandar
+ * mensagem pelo número do dono só por ser membro ativo.
+ */
+export const TENANT_WRITE_PERMISSION_KEYS = [
+	"organization.flows.execute",
+	"organization.flows.manage",
+	"organization.devices.manage",
+] as const;
+
+export function hasTenantWriteAccess(
+	membershipRole: string,
+	permissionKeys: readonly string[],
+): boolean {
+	if (membershipRole === "owner") return true;
+	return TENANT_WRITE_PERMISSION_KEYS.some((key) =>
+		permissionKeys.includes(key),
+	);
+}
+
+/** Membro ativo + permissão de escrita (dono sempre passa). */
+export async function requireTenantWriteAccess(
+	db: Database,
+	tenantId: string,
+	userId: string,
+) {
+	const membership = await requireTenantMembership(db, tenantId, userId);
+	if (membership.role === "owner") return membership;
+	const keys = await getOrganizationPermissionKeys(db, tenantId, userId);
+	if (!hasTenantWriteAccess(membership.role, keys)) {
+		throw new TRPCError({
+			code: "FORBIDDEN",
+			message:
+				"Seu papel nesta organização é só de leitura; peça ao dono um papel de operador para enviar mensagens e campanhas",
+		});
+	}
 	return membership;
 }
 

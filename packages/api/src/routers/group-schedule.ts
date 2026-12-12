@@ -9,7 +9,10 @@ import {
 import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
 import { writeAuditLog } from "../audit-log";
-import { requireTenantMembership } from "../authorization/tenant-access";
+import {
+	requireTenantMembership,
+	requireTenantWriteAccess,
+} from "../authorization/tenant-access";
 import {
 	cancelGroupScheduleById,
 	enqueueGroupScheduleDispatch,
@@ -48,7 +51,17 @@ const scheduleInputSchema = z.object({
 	tenantId: z.string().min(1),
 	deviceId: z.string().min(1),
 	name: z.string().trim().min(1).max(120),
-	messageType: z.enum(["texto", "imagem", "link"]).default("texto"),
+	messageType: z
+		.enum([
+			"texto",
+			"imagem",
+			"link",
+			"video",
+			"audio",
+			"documento",
+			"figurinha",
+		])
+		.default("texto"),
 	body: z.string().trim().min(1).max(4000),
 	mediaUrl: z.string().trim().max(2000).nullable().optional(),
 	audience: audienceSchema,
@@ -75,7 +88,7 @@ type ScheduleInput = z.infer<typeof scheduleInputSchema>;
 type Db = Parameters<typeof requireTenantMembership>[0];
 
 async function validarEntrada(db: Db, userId: string, input: ScheduleInput) {
-	await requireTenantMembership(db, input.tenantId, userId);
+	await requireTenantWriteAccess(db, input.tenantId, userId);
 	const [deviceRow] = await db
 		.select({
 			id: device.id,
@@ -229,8 +242,11 @@ async function requireSchedule(
 	tenantId: string,
 	userId: string,
 	scheduleId: string,
+	/** Escrita (editar/pausar/retomar/cancelar) exige papel de operador+. */
+	write = false,
 ) {
-	await requireTenantMembership(db, tenantId, userId);
+	if (write) await requireTenantWriteAccess(db, tenantId, userId);
+	else await requireTenantMembership(db, tenantId, userId);
 	const [row] = await db
 		.select()
 		.from(groupMessageSchedule)
@@ -460,6 +476,7 @@ export const groupScheduleRouter = router({
 				input.tenantId,
 				ctx.session.user.id,
 				input.scheduleId,
+				true,
 			);
 			if (existing.status === "cancelada" || existing.status === "concluida") {
 				throw new TRPCError({
@@ -496,6 +513,7 @@ export const groupScheduleRouter = router({
 				input.tenantId,
 				ctx.session.user.id,
 				input.scheduleId,
+				true,
 			);
 			const result = await pauseGroupScheduleById(ctx.db, input.scheduleId);
 			if (!result.ok) {
@@ -514,6 +532,7 @@ export const groupScheduleRouter = router({
 				input.tenantId,
 				ctx.session.user.id,
 				input.scheduleId,
+				true,
 			);
 			const result = await resumeGroupScheduleById(ctx.db, input.scheduleId);
 			if (!result.ok) {
@@ -532,6 +551,7 @@ export const groupScheduleRouter = router({
 				input.tenantId,
 				ctx.session.user.id,
 				input.scheduleId,
+				true,
 			);
 			const result = await cancelGroupScheduleById(ctx.db, input.scheduleId);
 			if (!result.ok) {

@@ -1,4 +1,5 @@
 import type { GroupMetadata, ParticipantAction, WASocket } from "baileys";
+import { assertSafeOutboundUrl } from "./url-safety";
 
 /**
  * Gestão de grupos e comunidades do WhatsApp (somente Baileys/QR).
@@ -467,6 +468,15 @@ export function createGrupoComunidadeService(opcoes: {
 						"A foto do grupo precisa ser um endereço https:// ou um arquivo de imagem.",
 					);
 				}
+				// O Baileys baixa a foto neste processo: barrar SSRF.
+				await assertSafeOutboundUrl(foto.url).catch((error: unknown) => {
+					throw new GrupoComunidadeError(
+						"validacao",
+						error instanceof Error
+							? error.message
+							: "URL da foto do grupo não permitida.",
+					);
+				});
 				await chamar(() =>
 					socket.updateProfilePicture(grupoJid, { url: foto.url }),
 				);

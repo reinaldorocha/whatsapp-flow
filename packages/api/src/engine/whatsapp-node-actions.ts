@@ -331,13 +331,17 @@ function simConditionBranch(
 	const a = actual.toLowerCase();
 	const e = expected.toLowerCase();
 	const ok =
-		operator === "equals"
-			? a === e
-			: operator === "starts-with"
-				? a.startsWith(e)
-				: operator === "regex"
-					? safeRegexTest(expected, actual)
-					: a.includes(e);
+		operator === "not-empty"
+			? actual.trim() !== ""
+			: operator === "empty"
+				? actual.trim() === ""
+				: operator === "equals"
+					? a === e
+					: operator === "starts-with"
+						? a.startsWith(e)
+						: operator === "regex"
+							? safeRegexTest(expected, actual)
+							: a.includes(e);
 	return ok ? "true" : "false";
 }
 

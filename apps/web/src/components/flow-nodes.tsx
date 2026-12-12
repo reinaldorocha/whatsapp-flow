@@ -198,7 +198,13 @@ export interface LogicNodeData {
 	category: "logic";
 	field?: string;
 	tagName?: string;
-	operator?: "equals" | "contains" | "starts-with" | "regex";
+	operator?:
+		| "equals"
+		| "contains"
+		| "starts-with"
+		| "regex"
+		| "not-empty"
+		| "empty";
 	value?: string;
 	delaySeconds?: number;
 	/** Aguardar (opções do UaiFlow): fixo ou aleatório, com unidade. */

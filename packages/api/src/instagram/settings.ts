@@ -37,6 +37,8 @@ export const DEFAULT_OPT_IN_WORDS = [
 
 export type InstagramAccountSettings = {
 	accountId: string;
+	channelActive: boolean;
+	isDefault: boolean;
 	defaultFlowId: string | null;
 	defaultFlowEnabled: boolean;
 	optInFlowId: string | null;
@@ -57,6 +59,8 @@ export function defaultInstagramSettings(
 ): InstagramAccountSettings {
 	return {
 		accountId,
+		channelActive: true,
+		isDefault: false,
 		defaultFlowId: null,
 		defaultFlowEnabled: false,
 		optInFlowId: null,
@@ -193,6 +197,8 @@ export function settingsFromRow(
 	if (!row) return defaultInstagramSettings(accountId);
 	return {
 		accountId: row.accountId,
+		channelActive: row.channelActive,
+		isDefault: row.isDefault,
 		defaultFlowId: row.defaultFlowId,
 		defaultFlowEnabled: row.defaultFlowEnabled,
 		optInFlowId: row.optInFlowId,
@@ -256,6 +262,8 @@ export async function saveInstagramSettings(
 	if (patch.optInReply === undefined) next.optInReply = current.optInReply;
 	const values = {
 		accountId,
+		channelActive: next.channelActive,
+		isDefault: next.isDefault,
 		defaultFlowId: next.defaultFlowId,
 		defaultFlowEnabled: next.defaultFlowEnabled,
 		optInFlowId: next.optInFlowId,
@@ -332,4 +340,74 @@ export async function removeMessengerProfile(input: {
 			? { menuPublishedAt: null }
 			: { iceBreakersPublishedAt: null },
 	);
+}
+
+/**
+ * Lê o menu/ice breakers já publicados na Meta (resposta do
+ * messenger_profile) para preencher o rascunho da tela — paridade com o
+ * "Buscar atual/Buscar atuais" do UaiFlow. Aceita o `data` do cliente
+ * Graph (lista) ou o objeto cru.
+ */
+function remoteCallToActions(
+	payload: unknown,
+	field: "persistent_menu" | "ice_breakers",
+): Array<Record<string, unknown>> {
+	const list = Array.isArray(payload)
+		? payload
+		: payload && typeof payload === "object"
+			? ((payload as Record<string, unknown>).data as unknown)
+			: null;
+	const profile =
+		Array.isArray(list) && list[0] && typeof list[0] === "object"
+			? (list[0] as Record<string, unknown>)
+			: null;
+	const groups = profile?.[field];
+	const first =
+		Array.isArray(groups) && groups[0] && typeof groups[0] === "object"
+			? (groups[0] as Record<string, unknown>)
+			: null;
+	const actions = first?.call_to_actions;
+	return Array.isArray(actions)
+		? actions.filter(
+				(action): action is Record<string, unknown> =>
+					Boolean(action) && typeof action === "object",
+			)
+		: [];
+}
+
+export function parseRemotePersistentMenu(
+	payload: unknown,
+): InstagramMenuItem[] {
+	return normalizeMenuItems(
+		remoteCallToActions(payload, "persistent_menu").map((action) =>
+			action.type === "web_url"
+				? { title: action.title, type: "web_url", url: action.url }
+				: { title: action.title, type: "postback", payload: action.payload },
+		),
+	);
+}
+
+export function parseRemoteIceBreakers(
+	payload: unknown,
+): InstagramIceBreaker[] {
+	return normalizeIceBreakers(
+		remoteCallToActions(payload, "ice_breakers").map((action) => ({
+			question: action.question,
+			payload: action.payload,
+		})),
+	);
+}
+
+/**
+ * Marca uma conta como principal da organização (e desmarca as outras).
+ * A conta principal é o padrão em seletores/publicação na tela.
+ */
+export async function setDefaultInstagramAccount(
+	db: Db,
+	tenantAccountIds: string[],
+	accountId: string,
+): Promise<void> {
+	for (const id of tenantAccountIds) {
+		await saveInstagramSettings(db, id, { isDefault: id === accountId });
+	}
 }

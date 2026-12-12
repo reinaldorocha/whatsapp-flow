@@ -33,8 +33,9 @@ no Postgres que já existe na sua VPS.
 ```bash
 git clone https://github.com/reinaldorocha/whatsapp-flow.git crm-unico
 cd crm-unico
-# Se o código estiver na branch crm-unico em vez da principal:
-# git checkout crm-unico
+git checkout crm-unico   # OBRIGATÓRIO: o CRM único vive nesta branch;
+                         # a branch principal é o projeto original, sem
+                         # Instagram/Getfy/grupos/campanhas deste guia.
 ```
 
 ## 2. Configurar o `.env`
@@ -176,7 +177,7 @@ Abra `https://crm.seudominio.com.br` — a tela de login deve aparecer.
 
 ## 5. Criar a conta admin e a organização
 
-1. Na tela inicial, crie a conta (**Sign up**) com o e-mail que você colocou
+1. Na tela inicial, crie a conta (botão **Cadastrar**, na tela de login) com o e-mail que você colocou
    em `ADMIN_EMAILS`.
 2. Crie a **organização** (ex.: o nome da sua operação). É dentro dela que
    ficam dispositivos, fluxos, contatos e a integração com o Getfy.
@@ -210,9 +211,9 @@ origem (recebida, automação ou manual).
 
 1. Se ainda não preencheu o SMTP no `.env`, preencha e recrie o servidor:
    `docker compose up -d server` (ou configure direto em
-   **Configurações → Email / SMTP**, que sobrescreve o `.env`).
-2. Em **Configurações → Email / SMTP**, informe um e-mail seu em
-   *Test recipient* e envie o teste. Chegou? O bloco **Enviar e-mail** dos
+   **Configurações → E-mail / SMTP**, que sobrescreve o `.env`).
+2. Em **Configurações → E-mail / SMTP**, informe um e-mail seu em
+   *Destinatário de teste* e envie o teste. Chegou? O bloco **Enviar e-mail** dos
    fluxos já funciona.
 
 ## 7. Getfy: webhook + fluxos de recuperação de Pix
@@ -229,8 +230,9 @@ Detalhes da integração: [docs/INTEGRACAO-GETFY-E-CSV.md](docs/INTEGRACAO-GETFY
    URL e marque pelo menos **Pix gerado** e **Pedido pago**.
 3. No campo de token do webhook do Getfy, cole o mesmo valor de
    `GETFY_WEBHOOK_TOKEN` do seu `.env` (o Getfy envia como
-   `Authorization: Bearer <token>`; sem token dos dois lados o endpoint
-   aceita qualquer um — não deixe assim em produção).
+   `Authorization: Bearer <token>`; sem `GETFY_WEBHOOK_TOKEN` definido o
+   endpoint recusa todos os eventos com 401 — é de propósito, para
+   ninguém forjar evento de compra).
 
 ### 7.2 Fluxo 1 — “Recuperação Pix” (evento Pix gerado)
 
@@ -353,10 +355,21 @@ reputação do e-mail transacional. Guia completo e avisos de risco de
 banimento: [docs/CAMPANHAS.md](docs/CAMPANHAS.md). Comece com número de
 teste e lista pequena.
 
-## 9.2 Grupos do WhatsApp (gatilhos, boas-vindas e moderação)
+## 9.2 Grupos, comunidades e canais do WhatsApp
 
 Só funciona com número por QR (Baileys); a API oficial da Meta não tem
-grupos. No editor de fluxos, o bloco de gatilho ganhou **Mensagem em
+grupos nem comunidades — dispositivo oficial mostra o aviso na tela e as
+ações são recusadas. A tela **Grupos** tem abas **Grupos** (lista, conversa
+do grupo, gerenciar nome/foto/configurações/convite/participantes, disparo
+manual para vários grupos ou tags com intervalo aleatório e relatório),
+**Comunidades** (subgrupos e grupo de avisos), **Agendamentos** (mensagem
+avulsa ou recorrente diária/semanal/mensal, fuso `America/Fortaleza` por
+padrão) e **Campanhas** (campanha com público "grupos", teto de grupos/dia
+separado). A tela **Canais** lista e sincroniza os canais que o número
+segue/administra (não publica em canal). Guia completo, limites e avisos
+de banimento: [docs/GRUPOS.md](docs/GRUPOS.md).
+
+Nos fluxos, além disso: No editor de fluxos, o bloco de gatilho ganhou **Mensagem em
 grupo do WhatsApp** (palavra-chave contém/exata/qualquer mensagem, grupo
 específico ou qualquer grupo, quem pode disparar: qualquer participante,
 só admins ou números específicos), **Novo participante em grupo** e
@@ -382,19 +395,52 @@ moderados.
 docker compose exec postgres pg_dump -U crm crm_unico | gzip > backup-crm-$(date +%F).sql.gz
 ```
 
-Restaurar num banco vazio:
-`gunzip -c backup-crm-AAAA-MM-DD.sql.gz | docker compose exec -T postgres psql -U crm crm_unico`
+Se você mudou `POSTGRES_USER`/`POSTGRES_DB` no `.env`, use esses valores
+no lugar de `crm`/`crm_unico` (nos dois comandos). Guarde junto do backup
+uma cópia do **`.env`** (sem a `SETTINGS_ENCRYPTION_KEY` dele, os segredos
+cifrados no banco — token do Instagram etc. — não decifram) e dos arquivos
+de mídia do volume `uploads_data`:
+
+```bash
+docker run --rm -v crm-unico_uploads_data:/dados -v "$PWD":/backup alpine \
+  tar czf /backup/uploads-crm-$(date +%F).tar.gz -C /dados .
+```
+
+**Restaurar** (banco + uploads + `.env` da mesma data; faça com o CRM
+parado e só num banco vazio/recém-criado — restaurar por cima de um banco
+com dados mistura os dois):
+
+```bash
+docker compose stop server web
+gunzip -c backup-crm-AAAA-MM-DD.sql.gz | docker compose exec -T postgres psql -U crm crm_unico
+docker compose up -d
+```
 
 Os arquivos de mídia ficam no volume `uploads_data`; o banco, no volume
 `postgres_data`. **Nunca** rode `docker compose down -v` em produção: o
 `-v` apaga os volumes (banco e uploads).
 
-**Atualizar o CRM:**
+**Atualizar o CRM** (backup do banco e do `.env` **antes**, sempre):
 
 ```bash
+git rev-parse --short HEAD     # anote: é o ponto de retorno (rollback)
 git pull
 docker compose up -d --build   # rebuild + migração automática na subida
 docker compose ps && docker compose logs -f server
+```
+
+**Rollback** (voltar para a versão anterior se a atualização quebrar):
+as migrações de banco **não são reversíveis** automaticamente. Se a versão
+nova só mudou código, basta voltar o código; se ela aplicou migração nova
+e a versão antiga não entende o banco novo, restaure também o backup feito
+antes da atualização (procedimento acima, com o CRM parado):
+
+```bash
+git checkout <commit-anotado-antes>
+docker compose up -d --build
+docker compose ps && docker compose logs -f server
+# depois de confirmar que voltou, retome a branch:
+# git checkout crm-unico
 ```
 
 **Comandos do dia a dia:**
@@ -424,7 +470,7 @@ docker compose down               # parar tudo (sem apagar dados)
   lendo um QR novo. Se o número foi restringido/banido, não insista no
   mesmo número: use outro e reveja o volume/tipo de disparo — ou migre para
   o oficial da Meta.
-- **E-mail não sai** — teste em **Configurações → Email / SMTP** e leia o
+- **E-mail não sai** — teste em **Configurações → E-mail / SMTP** e leia o
   erro. Geralmente é host/porta/`SMTP_SECURE` trocados (587 = `false`,
   465 = `true`), senha de app exigida pelo provedor, ou `SMTP_FROM` de um
   domínio que o provedor não autoriza. Lembre que o SMTP salvo na tela
@@ -437,7 +483,89 @@ docker compose down               # parar tudo (sem apagar dados)
 - **Porta ocupada na subida** (`address already in use`) — outro serviço da
   VPS usa 3000/3001/5433. Troque `SERVER_PORT`/`WEB_PORT`/`POSTGRES_PORT`
   no `.env` (e ajuste o proxy para as novas portas de painel/API).
+- **Mudei `POSTGRES_PASSWORD`/`POSTGRES_USER` no `.env` e o servidor não
+  conecta mais no banco** — o Postgres só usa essas variáveis na **primeira**
+  criação do volume `postgres_data`; depois, a senha/usuário reais são os do
+  banco já criado. Volte o `.env` aos valores originais (ou troque a senha
+  dentro do banco com `ALTER USER` e só então ajuste o `.env`).
 - **Servidor não sobe reclamando de variável** — falta segredo no `.env`
   (`POSTGRES_PASSWORD`, `AUTH_SECRET` com 32+ caracteres,
   `SETTINGS_ENCRYPTION_KEY` em base64 de 32 bytes). O erro no
   `docker compose logs server` diz qual é.
+
+## 12. Checklist final de instalação e teste real
+
+Use esta lista na primeira subida (e, resumida, a cada atualização).
+Nada aqui usa número/conta de produção: tudo com **número e conta de
+teste** primeiro.
+
+**Antes de subir**
+
+- [ ] VPS com Docker + Compose v2 (`docker compose version`), portas
+      80/443 livres e DNS A do subdomínio apontando para a VPS.
+- [ ] Código na branch certa: `git branch --show-current` → `crm-unico`.
+- [ ] `.env` preenchido: domínio HTTPS igual nos 4 campos
+      (`AUTH_URL`/`CORS_ORIGIN`/`PUBLIC_BASE_URL`/`VITE_SERVER_URL`),
+      segredos novos gerados (nenhum `troque-...` sobrando:
+      `grep troque .env` não pode achar nada), `ADMIN_EMAILS` com seu
+      e-mail e cópia segura da `SETTINGS_ENCRYPTION_KEY` fora da VPS.
+
+**Subida**
+
+- [ ] `docker compose up -d --build` e `docker compose ps`: `postgres`,
+      `server` e `web` como `healthy`/`running`; `migrate` como
+      `Exited (0)` (é o esperado).
+- [ ] Na VPS: `curl -I http://127.0.0.1:3001` e `curl http://127.0.0.1:3000`
+      respondem; de fora, `https://crm.seudominio.com.br` abre o login
+      com cadeado válido.
+- [ ] Criou a conta admin (e-mail de `ADMIN_EMAILS`) e a organização;
+      o menu lateral mostra Dispositivos, Fluxos, Grupos, Campanhas etc.
+
+**Teste real, nesta ordem**
+
+- [ ] **E-mail**: teste em Configurações → E-mail / SMTP chegou na caixa
+      de entrada (confira spam). Sem isso, recuperação de Pix por e-mail
+      e convites não funcionam.
+- [ ] **WhatsApp de teste**: conectou por QR, status conectado, mensagem
+      de teste enviada e recebida aparece na Caixa de entrada; responder
+      pelo painel chega no celular e pausa a automação por 24h.
+- [ ] **Fluxo simples**: fluxo de palavra-chave publicado responde no
+      número de teste; registro aparece em Registros/execuções.
+- [ ] **Getfy** (se for usar): webhook cadastrado com token, compra de
+      teste gera Pix sem pagar → evento aparece em Webhooks, contato e
+      tags criados; com delay curto de teste (60s), o lembrete chega no
+      WhatsApp e no e-mail. Pagando um Pix de teste, **não** chega
+      lembrete. Reenviar o mesmo webhook não duplica o lembrete.
+- [ ] **Instagram** (se for usar): conta de teste conectada, diagnóstico
+      sem erro, comentário com a palavra-chave recebe a DM; webhook e
+      redirect cadastrados na Meta com o domínio HTTPS final.
+- [ ] **Grupos/campanhas** (se for usar): só com o número de teste, num
+      grupo seu — sincronizou, conversa aparece, disparo/agendamento de
+      teste para **um** grupo chega e o relatório mostra o resultado.
+      Campanha de teste para 1–2 contatos seus, conferindo o opt-out
+      (responder PARAR tira das próximas).
+
+**Sinais de erro (pare e investigue antes de usar pra valer)**
+
+- [ ] `docker compose logs server` sem erro repetindo (variável faltando,
+      falha de conexão com o banco, QR caindo toda hora).
+- [ ] Login não volta para a tela de login depois de entrar (se voltar:
+      domínio/`AUTH_USE_SECURE_COOKIES`/proxy — seção 11).
+- [ ] Webhook de teste não aparece em Webhooks → últimos eventos (URL,
+      `<tenantId>`, token ou proxy `/api/*` — seção 11).
+
+**Backup e retorno**
+
+- [ ] Backup do banco + uploads + `.env` feito e guardado **fora** da VPS
+      (seção 10), e você sabe onde ele está.
+- [ ] Commit atual anotado (`git rev-parse --short HEAD`) para rollback
+      (seção 10) antes de qualquer atualização.
+
+**Patch do carrinho abandonado no Getfy (se for aplicar)**
+
+- [ ] Rodar `php artisan test --filter=WebhookPayloadBuilderTest` no Getfy
+      antes do merge (sem PHP no ambiente de desenvolvimento do CRM, o
+      patch foi conferido por leitura — ver `PATCH-GETFY.md`).
+- [ ] Privacidade: com o patch, o telefone da sessão vai no webhook de
+      carrinho abandonado para **todos** os assinantes daquele webhook no
+      Getfy — confira quem assina esse evento antes de ligar.

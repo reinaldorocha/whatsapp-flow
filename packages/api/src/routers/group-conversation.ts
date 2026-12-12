@@ -15,7 +15,10 @@ import {
 import { inboxMessage, inboxThread } from "@whatsapp-flow/db/schema/inbox";
 import { and, asc, desc, eq, ilike, inArray, or } from "drizzle-orm";
 import { z } from "zod";
-import { requireTenantMembership } from "../authorization/tenant-access";
+import {
+	requireTenantMembership,
+	requireTenantWriteAccess,
+} from "../authorization/tenant-access";
 import { enqueueJob } from "../engine/job-queue";
 import { groupBroadcastJobIdempotencyKey } from "../engine/job-types";
 import {
@@ -485,7 +488,7 @@ export const groupConversationRouter = router({
 	markRead: protectedProcedure
 		.input(tenantInput.extend({ groupId: z.string().min(1) }))
 		.mutation(async ({ ctx, input }) => {
-			await requireTenantMembership(
+			await requireTenantWriteAccess(
 				ctx.db,
 				input.tenantId,
 				ctx.session.user.id,
@@ -515,7 +518,7 @@ export const groupConversationRouter = router({
 			}),
 		)
 		.mutation(async ({ ctx, input }) => {
-			await requireTenantMembership(
+			await requireTenantWriteAccess(
 				ctx.db,
 				input.tenantId,
 				ctx.session.user.id,
@@ -609,7 +612,7 @@ export const groupConversationRouter = router({
 			}),
 		)
 		.mutation(async ({ ctx, input }) => {
-			await requireTenantMembership(
+			await requireTenantWriteAccess(
 				ctx.db,
 				input.tenantId,
 				ctx.session.user.id,

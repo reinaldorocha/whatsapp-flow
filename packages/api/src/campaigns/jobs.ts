@@ -1,8 +1,10 @@
 import type { createDb } from "@whatsapp-flow/db";
+import { campaign, campaignRecipient } from "@whatsapp-flow/db/schema/campaign";
 import { contact } from "@whatsapp-flow/db/schema/contact";
 import { device } from "@whatsapp-flow/db/schema/device";
+import { jobQueue } from "@whatsapp-flow/db/schema/job";
 import { connectionManager } from "@whatsapp-flow/whatsapp";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, lte, or, sql } from "drizzle-orm";
 import { enqueueJob } from "../engine/job-queue";
 import { campaignDispatchJobIdempotencyKey } from "../engine/job-types";
 import { campaignOptOutOrIn, normalizeDestination } from "./protections";
@@ -52,6 +54,68 @@ export async function processCampaignDispatchJob(
 		enqueueNext: ({ campaignId: id, runAt }) =>
 			enqueueCampaignDispatch(id, runAt),
 	});
+}
+
+/**
+ * Varredura de segurança: campanha enviando/agendada vencida, com
+ * destinatário pendente e SEM job de disparo ativo há mais de 5 min
+ * (enqueue do próximo falhou, servidor caiu no meio, job morreu) volta
+ * para a fila. Sem isto ela ficava travada em "enviando" para sempre —
+ * o disparo é uma cadeia de jobs e não havia quem retomasse.
+ * A janela de 5 min + checagem de job ativo evita disputar com a cadeia
+ * normal (que sempre tem o próximo job pendente/rodando).
+ */
+export async function sweepStuckCampaigns(
+	db: Database,
+	now: Date = new Date(),
+): Promise<number> {
+	const staleBefore = new Date(now.getTime() - 5 * 60_000);
+	const candidates = await db
+		.select({ id: campaign.id })
+		.from(campaign)
+		.where(
+			or(
+				eq(campaign.status, "enviando"),
+				and(eq(campaign.status, "agendada"), lte(campaign.scheduledAt, now)),
+			),
+		)
+		.limit(50);
+	let resumed = 0;
+	for (const candidate of candidates) {
+		const [pending] = await db
+			.select({ total: sql<number>`count(*)::int` })
+			.from(campaignRecipient)
+			.where(
+				and(
+					eq(campaignRecipient.campaignId, candidate.id),
+					eq(campaignRecipient.status, "pendente"),
+				),
+			);
+		if (!pending || pending.total === 0) continue;
+		const [lastJob] = await db
+			.select({ status: jobQueue.status, createdAt: jobQueue.createdAt })
+			.from(jobQueue)
+			.where(
+				and(
+					eq(jobQueue.kind, "campaign.dispatch"),
+					sql`${jobQueue.payload}->>'campaignId' = ${candidate.id}`,
+				),
+			)
+			.orderBy(desc(jobQueue.createdAt))
+			.limit(1);
+		if (
+			lastJob &&
+			(lastJob.status === "pending" ||
+				lastJob.status === "running" ||
+				lastJob.status === "failed" ||
+				lastJob.createdAt > staleBefore)
+		) {
+			continue;
+		}
+		await enqueueCampaignDispatch(candidate.id, now);
+		resumed += 1;
+	}
+	return resumed;
 }
 
 export async function pauseCampaignById(db: Database, campaignId: string) {

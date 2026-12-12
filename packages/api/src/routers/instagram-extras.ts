@@ -1,5 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { flow } from "@whatsapp-flow/db/schema/device";
+import { instagramAccount } from "@whatsapp-flow/db/schema/instagram";
 import {
 	instagramPublication,
 	instagramPublicPageSettings,
@@ -11,6 +12,10 @@ import { requireTenantMembership } from "../authorization/tenant-access";
 import { enqueueJob } from "../engine/job-queue";
 import { instagramPublicationJobIdempotencyKey } from "../engine/job-types";
 import { protectedProcedure, router } from "../index";
+import {
+	buildClonedFlowValues,
+	buildCopiedSettingsPatch,
+} from "../instagram/copy-profile";
 import { runInstagramDiagnostics } from "../instagram/diagnostics";
 import { buildFlowExport, parseFlowImport } from "../instagram/flow-transfer";
 import {
@@ -31,9 +36,12 @@ import {
 	normalizeIceBreakers,
 	normalizeMenuItems,
 	normalizeOptWords,
+	parseRemoteIceBreakers,
+	parseRemotePersistentMenu,
 	publishMessengerProfile,
 	removeMessengerProfile,
 	saveInstagramSettings,
+	setDefaultInstagramAccount,
 } from "../instagram/settings";
 import {
 	buildInstagramTemplate,
@@ -104,6 +112,8 @@ export const instagramExtrasRouter = router({
 			z.object({
 				tenantId: z.string().min(1),
 				accountId: z.string().min(1),
+				channelActive: z.boolean().optional(),
+				isDefault: z.boolean().optional(),
 				defaultFlowId: z.string().min(1).nullable().optional(),
 				defaultFlowEnabled: z.boolean().optional(),
 				optInFlowId: z.string().min(1).nullable().optional(),
@@ -142,7 +152,20 @@ export const instagramExtrasRouter = router({
 					});
 				}
 			}
+			if (input.isDefault) {
+				const accounts = await ctx.db
+					.select({ id: instagramAccount.id })
+					.from(instagramAccount)
+					.where(eq(instagramAccount.tenantId, input.tenantId));
+				await setDefaultInstagramAccount(
+					ctx.db,
+					accounts.map((a) => a.id),
+					account.id,
+				);
+			}
 			return saveInstagramSettings(ctx.db, account.id, {
+				channelActive: input.channelActive,
+				...(input.isDefault === false ? { isDefault: false } : {}),
 				defaultFlowId: input.defaultFlowId,
 				defaultFlowEnabled: input.defaultFlowEnabled,
 				optInFlowId: input.optInFlowId,
@@ -237,6 +260,118 @@ export const instagramExtrasRouter = router({
 							: "Não foi possível remover na Meta",
 				});
 			}
+		}),
+
+	/**
+	 * Busca o menu/ice breakers já publicados na Meta para preencher o
+	 * rascunho (paridade UaiFlow "Buscar atual"). Não salva: a tela mostra
+	 * e a pessoa salva/publica quando quiser.
+	 */
+	loadMenuFromMeta: protectedProcedure
+		.input(
+			z.object({
+				tenantId: z.string().min(1),
+				accountId: z.string().min(1),
+				kind: z.enum(["menu", "ice-breakers"]),
+			}),
+		)
+		.mutation(async ({ ctx, input }) => {
+			await requireInstagramOwner(ctx.db, input.tenantId, ctx.session.user.id);
+			const account = await requireInstagramAccount(
+				ctx.db,
+				input.tenantId,
+				input.accountId,
+			);
+			try {
+				const data = await createInstagramClientFromEnv().getMessengerProfile({
+					igUserId: account.igUserId,
+					accessToken: requireInstagramToken(account),
+					fields: input.kind === "menu" ? "persistent_menu" : "ice_breakers",
+				});
+				return input.kind === "menu"
+					? { persistentMenu: parseRemotePersistentMenu(data) }
+					: { iceBreakers: parseRemoteIceBreakers(data) };
+			} catch (error) {
+				if (error instanceof TRPCError) throw error;
+				throw new TRPCError({
+					code: "BAD_REQUEST",
+					message:
+						error instanceof Error
+							? error.message
+							: "Não foi possível buscar a configuração atual da Meta",
+				});
+			}
+		}),
+
+	/**
+	 * Copia a configuração de outra conta conectada para esta (paridade
+	 * UaiFlow "Usar outro perfil como modelo"): fluxo padrão, opt-in/out,
+	 * menu e ice breakers; com includeFlows, duplica os fluxos da origem
+	 * em rascunho nesta conta e remapeia os ids. Sem duplicar fluxos, os
+	 * fluxos de sistema copiados são limpos (apontavam para a outra conta).
+	 */
+	copySettings: protectedProcedure
+		.input(
+			z.object({
+				tenantId: z.string().min(1),
+				accountId: z.string().min(1),
+				sourceAccountId: z.string().min(1),
+				includeFlows: z.boolean().default(true),
+			}),
+		)
+		.mutation(async ({ ctx, input }) => {
+			await requireInstagramOwner(ctx.db, input.tenantId, ctx.session.user.id);
+			if (input.sourceAccountId === input.accountId) {
+				throw new TRPCError({
+					code: "BAD_REQUEST",
+					message: "Escolha contas diferentes para copiar as configurações",
+				});
+			}
+			const target = await requireInstagramAccount(
+				ctx.db,
+				input.tenantId,
+				input.accountId,
+			);
+			const source = await requireInstagramAccount(
+				ctx.db,
+				input.tenantId,
+				input.sourceAccountId,
+			);
+			const sourceSettings = await loadInstagramSettings(ctx.db, source.id);
+			const idMap = new Map<string, string>();
+			if (input.includeFlows) {
+				const sourceFlows = await ctx.db
+					.select()
+					.from(flow)
+					.where(
+						and(
+							eq(flow.deviceId, source.deviceId),
+							eq(flow.tenantId, input.tenantId),
+							eq(flow.triggerType, "instagram"),
+						),
+					);
+				for (const sourceFlow of sourceFlows) {
+					idMap.set(sourceFlow.id, crypto.randomUUID());
+				}
+				for (const sourceFlow of sourceFlows) {
+					await ctx.db.insert(flow).values(
+						buildClonedFlowValues({
+							source: sourceFlow,
+							newId: idMap.get(sourceFlow.id) as string,
+							userId: ctx.session.user.id,
+							tenantId: input.tenantId,
+							deviceId: target.deviceId,
+							idMap,
+						}),
+					);
+				}
+			}
+			const settings = await saveInstagramSettings(
+				ctx.db,
+				target.id,
+				buildCopiedSettingsPatch(sourceSettings, idMap),
+			);
+			return { clonedFlows: idMap.size, settings };
 		}),
 
 	/** Diagnóstico de um clique: token, perfil, mídia, webhook, menu. */

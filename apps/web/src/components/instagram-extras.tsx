@@ -44,13 +44,14 @@ function Field({
 	hint?: string;
 }) {
 	return (
-		<div className="flex flex-col gap-1">
+		// biome-ignore lint/a11y/noLabelWithoutControl: o controle vem em children e fica associado ao label
+		<label className="flex flex-col gap-1">
 			<span className="font-medium text-[11px]">{label}</span>
 			{children}
 			{hint ? (
 				<span className="text-[10px] text-muted-foreground">{hint}</span>
 			) : null}
-		</div>
+		</label>
 	);
 }
 
@@ -97,6 +98,8 @@ function InstagramAccountExtras({
 		}),
 	);
 
+	const [channelActive, setChannelActive] = useState(true);
+	const [isDefaultAccount, setIsDefaultAccount] = useState(false);
 	const [defaultFlowId, setDefaultFlowId] = useState<string>("");
 	const [defaultEnabled, setDefaultEnabled] = useState(false);
 	const [optInFlowId, setOptInFlowId] = useState<string>("");
@@ -113,6 +116,8 @@ function InstagramAccountExtras({
 	useEffect(() => {
 		if (!settings || inicializado.current) return;
 		inicializado.current = true;
+		setChannelActive(settings.channelActive);
+		setIsDefaultAccount(settings.isDefault);
 		setDefaultFlowId(settings.defaultFlowId ?? "");
 		setDefaultEnabled(settings.defaultFlowEnabled);
 		setOptInFlowId(settings.optInFlowId ?? "");
@@ -157,6 +162,42 @@ function InstagramAccountExtras({
 			onError: (error) => toast.error(error.message),
 		}),
 	);
+	const { data: accounts = [] } = useQuery(
+		trpc.instagram.listAccounts.queryOptions({ tenantId }),
+	);
+	const [copySourceId, setCopySourceId] = useState("");
+	const [copyIncludeFlows, setCopyIncludeFlows] = useState(true);
+	const loadFromMetaMut = useMutation(
+		trpc.instagramExtras.loadMenuFromMeta.mutationOptions({
+			onSuccess: (data, variables) => {
+				if (variables.kind === "menu" && "persistentMenu" in data) {
+					setMenu(data.persistentMenu as MenuItem[]);
+					toast.success(
+						`Menu atual carregado da Meta com ${data.persistentMenu.length} item(ns). Salve para guardar o rascunho.`,
+					);
+				}
+				if (variables.kind === "ice-breakers" && "iceBreakers" in data) {
+					setIceBreakers(data.iceBreakers as IceBreaker[]);
+					toast.success(
+						`Ice breakers carregados da Meta com ${data.iceBreakers.length} item(ns). Salve para guardar o rascunho.`,
+					);
+				}
+			},
+			onError: (error) => toast.error(error.message),
+		}),
+	);
+	const copySettingsMut = useMutation(
+		trpc.instagramExtras.copySettings.mutationOptions({
+			onSuccess: (data) => {
+				toast.success(
+					`Configurações copiadas. ${data.clonedFlows} fluxo(s) duplicado(s) em rascunho nesta conta.`,
+				);
+				inicializado.current = false;
+				void refetchSettings();
+			},
+			onError: (error) => toast.error(error.message),
+		}),
+	);
 	const diagnosticsQuery = useQuery({
 		...trpc.instagramExtras.diagnostics.queryOptions({ tenantId, accountId }),
 		enabled: false,
@@ -177,6 +218,8 @@ function InstagramAccountExtras({
 	>("feed");
 	const [pubUrls, setPubUrls] = useState("");
 	const [pubCaption, setPubCaption] = useState("");
+	const [pubCover, setPubCover] = useState("");
+	const [pubBusca, setPubBusca] = useState("");
 	const [pubWhen, setPubWhen] = useState("");
 	const publicationMut = useMutation(
 		trpc.instagramExtras.createPublication.mutationOptions({
@@ -231,6 +274,8 @@ function InstagramAccountExtras({
 		saveMut.mutate({
 			tenantId,
 			accountId,
+			channelActive,
+			isDefault: isDefaultAccount,
 			defaultFlowId: defaultFlowId || null,
 			defaultFlowEnabled: defaultEnabled,
 			optInFlowId: optInFlowId || null,
@@ -265,6 +310,36 @@ function InstagramAccountExtras({
 							Fluxo padrão (boas-vindas) e opt-in/opt-out
 						</h3>
 						<div className="grid gap-3 md:grid-cols-2">
+							<Field
+								label="Canal ligado (automações desta conta)"
+								hint="Desligado, a conta continua conectada e a caixa registra, mas nenhuma automação dispara."
+							>
+								<div className="flex items-center gap-2">
+									<Switch
+										checked={channelActive}
+										onCheckedChange={setChannelActive}
+										aria-label="Canal do Instagram ligado"
+									/>
+									<span className="text-[11px]">
+										{channelActive ? "ligado" : "desligado"}
+									</span>
+								</div>
+							</Field>
+							<Field
+								label="Conta principal da organização"
+								hint="Conta padrão em seletores e publicação. Só uma por organização."
+							>
+								<div className="flex items-center gap-2">
+									<Switch
+										checked={isDefaultAccount}
+										onCheckedChange={setIsDefaultAccount}
+										aria-label="Conta principal do Instagram"
+									/>
+									<span className="text-[11px]">
+										{isDefaultAccount ? "principal" : "não é a principal"}
+									</span>
+								</div>
+							</Field>
 							<Field
 								label="Fluxo padrão para DM sem palavra-chave"
 								hint="Precisa estar ativo e publicado nesta conta. Use o modelo de boas-vindas abaixo."
@@ -481,6 +556,21 @@ function InstagramAccountExtras({
 								</Button>
 								<Button
 									size="sm"
+									variant="outline"
+									className="h-7 gap-1 text-xs"
+									disabled={loadFromMetaMut.isPending}
+									onClick={() =>
+										loadFromMetaMut.mutate({
+											tenantId,
+											accountId,
+											kind: "menu",
+										})
+									}
+								>
+									<Download className="size-3.5" /> Buscar menu atual da Meta
+								</Button>
+								<Button
+									size="sm"
 									variant="ghost"
 									className="h-7 text-xs"
 									disabled={removeMut.isPending}
@@ -568,6 +658,21 @@ function InstagramAccountExtras({
 									}}
 								>
 									Salvar e publicar ice breakers
+								</Button>
+								<Button
+									size="sm"
+									variant="outline"
+									className="h-7 gap-1 text-xs"
+									disabled={loadFromMetaMut.isPending}
+									onClick={() =>
+										loadFromMetaMut.mutate({
+											tenantId,
+											accountId,
+											kind: "ice-breakers",
+										})
+									}
+								>
+									<Download className="size-3.5" /> Buscar ice breakers da Meta
 								</Button>
 								<Button
 									size="sm"
@@ -666,6 +771,70 @@ function InstagramAccountExtras({
 						</div>
 					</div>
 				</>
+			) : null}
+
+			{secao === "automacoes" &&
+			accounts.some((account) => account.id !== accountId) ? (
+				<div className="flex flex-col gap-2">
+					<h3 className="font-medium text-xs">
+						Copiar configuração de outra conta
+					</h3>
+					<p className="text-[11px] text-muted-foreground">
+						Copia fluxo padrão, opt-in/opt-out, menu e ice breakers de outra
+						conta conectada para esta, substituindo as configurações atuais
+						desta conta. Os fluxos duplicados nascem em rascunho.
+					</p>
+					<div className="flex flex-wrap items-center gap-2">
+						<div className="w-full sm:w-56">
+							<Selecao
+								ariaLabel="Conta de origem da cópia"
+								value={copySourceId || "nenhuma"}
+								onChange={(value) =>
+									setCopySourceId(value === "nenhuma" ? "" : value)
+								}
+								options={[
+									{ value: "nenhuma", label: "Copiar de..." },
+									...accounts
+										.filter((account) => account.id !== accountId)
+										.map((account) => ({
+											value: account.id,
+											label: `@${account.username}`,
+										})),
+								]}
+							/>
+						</div>
+						<div className="flex items-center gap-2 text-[11px]">
+							<Switch
+								checked={copyIncludeFlows}
+								onCheckedChange={setCopyIncludeFlows}
+								aria-label="Duplicar fluxos também"
+							/>
+							Duplicar fluxos também
+						</div>
+						<Button
+							size="sm"
+							variant="outline"
+							className="h-8 gap-1 text-xs"
+							disabled={!copySourceId || copySettingsMut.isPending}
+							onClick={() => {
+								if (
+									window.confirm(
+										"Copiar as configurações para esta conta? As configurações atuais desta conta serão substituídas.",
+									)
+								) {
+									copySettingsMut.mutate({
+										tenantId,
+										accountId,
+										sourceAccountId: copySourceId,
+										includeFlows: copyIncludeFlows,
+									});
+								}
+							}}
+						>
+							<Copy className="size-3.5" /> Copiar para esta conta
+						</Button>
+					</div>
+				</div>
 			) : null}
 
 			{secao === "automacoes" ? (
@@ -774,6 +943,19 @@ function InstagramAccountExtras({
 									onChange={(event) => setPubCaption(event.target.value)}
 								/>
 							</Field>
+							{pubKind === "reel" || pubKind === "carrossel" ? (
+								<Field
+									label="URL da capa do vídeo (opcional)"
+									hint="Imagem pública https usada como capa do reel/vídeo do carrossel."
+								>
+									<Input
+										className="h-8 text-xs"
+										placeholder="https://exemplo.com/capa.jpg"
+										value={pubCover}
+										onChange={(event) => setPubCover(event.target.value)}
+									/>
+								</Field>
+							) : null}
 						</div>
 						<div>
 							<Button
@@ -795,23 +977,29 @@ function InstagramAccountExtras({
 												: ("image" as const),
 											url,
 										}));
+									const finalItems = (
+										pubKind === "reel" || pubKind === "story-video"
+											? mediaItems.map((item) => ({
+													...item,
+													type: "video" as const,
+												}))
+											: pubKind === "feed" || pubKind === "story-imagem"
+												? mediaItems.map((item) => ({
+														...item,
+														type: "image" as const,
+													}))
+												: mediaItems
+									).map((item) =>
+										item.type === "video" && pubCover.trim()
+											? { ...item, coverUrl: pubCover.trim() }
+											: item,
+									);
 									publicationMut.mutate({
 										tenantId,
 										accountId,
 										kind: pubKind,
 										caption: pubCaption.trim() || undefined,
-										mediaItems:
-											pubKind === "reel" || pubKind === "story-video"
-												? mediaItems.map((item) => ({
-														...item,
-														type: "video" as const,
-													}))
-												: pubKind === "feed" || pubKind === "story-imagem"
-													? mediaItems.map((item) => ({
-															...item,
-															type: "image" as const,
-														}))
-													: mediaItems,
+										mediaItems: finalItems,
 										scheduledAt: interpretarDataHoraBr(pubWhen)?.toISOString(),
 									});
 								}}
@@ -819,73 +1007,98 @@ function InstagramAccountExtras({
 								{pubWhen ? "Agendar publicação" : "Publicar agora"}
 							</Button>
 						</div>
-						{publications.map((publication) => (
-							<div
-								key={publication.id}
-								className="flex flex-wrap items-center gap-2 text-xs"
-							>
-								<Badge variant="outline" className="h-4 px-1 text-[9px]">
-									{publication.kind}
-								</Badge>
-								<Badge variant="secondary" className="h-4 px-1 text-[9px]">
-									{publication.status}
-								</Badge>
-								<span className="max-w-64 truncate text-muted-foreground">
-									{publication.caption ?? ""}
-								</span>
-								<span className="text-muted-foreground">
-									{publication.scheduledAt
-										? new Date(publication.scheduledAt).toLocaleString("pt-BR")
-										: ""}
-								</span>
-								{publication.permalink ? (
-									<a
-										href={publication.permalink}
-										target="_blank"
-										rel="noreferrer"
-										className="underline underline-offset-2"
-									>
-										ver no Instagram
-									</a>
-								) : null}
-								{publication.error ? (
-									<span className="text-destructive">{publication.error}</span>
-								) : null}
-								{publication.status === "agendada" ? (
-									<Button
-										size="sm"
-										variant="ghost"
-										className="h-6 text-[11px]"
-										disabled={cancelPubMut.isPending}
-										onClick={() =>
-											cancelPubMut.mutate({
-												tenantId,
-												publicationId: publication.id,
-											})
-										}
-									>
-										Cancelar
-									</Button>
-								) : null}
-								{publication.status === "erro" ||
-								publication.status === "cancelada" ? (
-									<Button
-										size="sm"
-										variant="ghost"
-										className="h-6 text-[11px]"
-										disabled={publishNowMut.isPending}
-										onClick={() =>
-											publishNowMut.mutate({
-												tenantId,
-												publicationId: publication.id,
-											})
-										}
-									>
-										Tentar publicar agora
-									</Button>
-								) : null}
-							</div>
-						))}
+						<Input
+							aria-label="Buscar no histórico de publicações"
+							placeholder="Buscar por legenda, tipo, status ou erro"
+							value={pubBusca}
+							onChange={(event) => setPubBusca(event.target.value)}
+							className="h-8 text-xs"
+						/>
+						{publications
+							.filter((publication) => {
+								const termo = pubBusca.trim().toLowerCase();
+								if (!termo) return true;
+								return [
+									publication.caption,
+									publication.kind,
+									publication.status,
+									publication.error,
+									publication.permalink,
+								]
+									.filter(Boolean)
+									.some((valor) => String(valor).toLowerCase().includes(termo));
+							})
+							.map((publication) => (
+								<div
+									key={publication.id}
+									className="flex flex-wrap items-center gap-2 text-xs"
+								>
+									<Badge variant="outline" className="h-4 px-1 text-[9px]">
+										{publication.kind}
+									</Badge>
+									<Badge variant="secondary" className="h-4 px-1 text-[9px]">
+										{publication.status}
+									</Badge>
+									<span className="max-w-64 truncate text-muted-foreground">
+										{publication.caption ?? ""}
+									</span>
+									<span className="text-muted-foreground">
+										{publication.scheduledAt
+											? new Date(publication.scheduledAt).toLocaleString(
+													"pt-BR",
+												)
+											: ""}
+									</span>
+									{publication.permalink ? (
+										<a
+											href={publication.permalink}
+											target="_blank"
+											rel="noreferrer"
+											className="underline underline-offset-2"
+										>
+											ver no Instagram
+										</a>
+									) : null}
+									{publication.error ? (
+										<span className="text-destructive">
+											{publication.error}
+										</span>
+									) : null}
+									{publication.status === "agendada" ? (
+										<Button
+											size="sm"
+											variant="ghost"
+											className="h-6 text-[11px]"
+											disabled={cancelPubMut.isPending}
+											onClick={() =>
+												cancelPubMut.mutate({
+													tenantId,
+													publicationId: publication.id,
+												})
+											}
+										>
+											Cancelar
+										</Button>
+									) : null}
+									{publication.status === "erro" ||
+									publication.status === "cancelada" ? (
+										<Button
+											size="sm"
+											variant="ghost"
+											className="h-6 text-[11px]"
+											disabled={publishNowMut.isPending}
+											onClick={() =>
+												publishNowMut.mutate({
+													tenantId,
+													publicationId: publication.id,
+												})
+											}
+										>
+											Tentar publicar agora
+										</Button>
+									) : null}
+								</div>
+							))}
 					</div>
 				</>
 			) : null}
@@ -1013,7 +1226,7 @@ function InstagramOrganizationExtras({
 					</div>
 					<Textarea
 						className="min-h-24 text-xs"
-						placeholder="Cole aqui o JSON exportado ou escolha o arquivo abaixo. O fluxo importado nasce em rascunho, sem dispositivo."
+						placeholder="Cole aqui o JSON exportado (deste CRM ou do UaiFlow antigo) ou escolha o arquivo abaixo. O fluxo importado nasce em rascunho, sem dispositivo."
 						value={importJson}
 						onChange={(event) => setImportJson(event.target.value)}
 					/>

@@ -20,6 +20,13 @@
 
 name: crm-unico
 
+# Rotação de log: sem isso o log de um serviço que roda meses enche o disco.
+x-log: &log
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 # Variáveis comuns do servidor e da migração. O DATABASE_URL é montado aqui
 # a partir de POSTGRES_* para nunca dessincronizar da senha do container.
 x-ambiente-servidor: &ambiente-servidor
@@ -50,6 +57,7 @@ services:
       retries: 12
       start_period: 10s
     restart: unless-stopped
+    logging: *log
 
   migrate:
     build:
@@ -62,6 +70,7 @@ services:
       postgres:
         condition: service_healthy
     restart: "no"
+    logging: *log
 
   server:
     build:
@@ -90,6 +99,7 @@ services:
       retries: 5
       start_period: 20s
     restart: unless-stopped
+    logging: *log
 
   web:
     build:
@@ -120,6 +130,7 @@ services:
       retries: 5
       start_period: 20s
     restart: unless-stopped
+    logging: *log
 
 volumes:
   postgres_data:

@@ -25,7 +25,10 @@ import {
 	sql,
 } from "drizzle-orm";
 import { z } from "zod";
-import { requireTenantMembership } from "../authorization/tenant-access";
+import {
+	requireTenantMembership,
+	requireTenantWriteAccess,
+} from "../authorization/tenant-access";
 import { protectedProcedure, router } from "../index";
 import {
 	getContactPause,
@@ -672,7 +675,7 @@ export const whatsappInboxRouter = router({
 	markRead: protectedProcedure
 		.input(tenantInput.extend({ threadId: z.string().min(1) }))
 		.mutation(async ({ ctx, input }) => {
-			await requireTenantMembership(
+			await requireTenantWriteAccess(
 				ctx.db,
 				input.tenantId,
 				ctx.session.user.id,
@@ -698,7 +701,7 @@ export const whatsappInboxRouter = router({
 			}),
 		)
 		.mutation(async ({ ctx, input }) => {
-			await requireTenantMembership(
+			await requireTenantWriteAccess(
 				ctx.db,
 				input.tenantId,
 				ctx.session.user.id,

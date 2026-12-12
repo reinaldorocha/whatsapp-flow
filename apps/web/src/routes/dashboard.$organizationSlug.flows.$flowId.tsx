@@ -1171,7 +1171,7 @@ function FlowEditor() {
 					>
 						<Redo2 className="size-4" />
 					</Button>
-					<SimuladorFluxoZap nodes={nodes} edges={edges} />
+					<SimuladorFluxoZap nodes={nodes} edges={edges} flowId={flowId} />
 					<DeployDialog
 						flowId={flowId}
 						flowName={flow.name}

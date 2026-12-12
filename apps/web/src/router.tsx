@@ -17,7 +17,7 @@ export const queryClient = new QueryClient({
 		onError: (error, query) => {
 			toast.error(error.message, {
 				action: {
-					label: "tentar de novo",
+					label: "Tentar de novo",
 					onClick: query.invalidate,
 				},
 			});
@@ -68,7 +68,46 @@ export const getRouter = () => {
 		defaultPreloadStaleTime: 0,
 		context: { trpc, queryClient },
 		defaultPendingComponent: () => <Loader />,
-		defaultNotFoundComponent: () => <div>Página não encontrada</div>,
+		defaultNotFoundComponent: () => (
+			<div className="flex min-h-svh flex-col items-center justify-center gap-3 p-6 text-center">
+				<h1 className="font-semibold text-lg">Página não encontrada</h1>
+				<p className="text-muted-foreground text-sm">
+					O endereço pode ter mudado ou a página não existe mais.
+				</p>
+				<a className="text-primary text-sm underline" href="/dashboard">
+					Voltar para o painel
+				</a>
+			</div>
+		),
+		defaultErrorComponent: ({ error, reset }) => (
+			<div className="flex min-h-svh flex-col items-center justify-center gap-3 p-6 text-center">
+				<h1 className="font-semibold text-lg">Algo deu errado</h1>
+				<p className="max-w-md text-muted-foreground text-sm">
+					Não foi possível carregar esta tela. Confira sua conexão e tente de
+					novo; se continuar, veja os logs do servidor.
+				</p>
+				{error instanceof Error && error.message ? (
+					<p className="max-w-md break-words text-destructive text-xs">
+						{error.message}
+					</p>
+				) : null}
+				<div className="flex gap-2">
+					<button
+						type="button"
+						className="rounded-md bg-primary px-3 py-1.5 text-primary-foreground text-sm"
+						onClick={reset}
+					>
+						Tentar de novo
+					</button>
+					<a
+						className="rounded-md border px-3 py-1.5 text-sm"
+						href="/dashboard"
+					>
+						Voltar para o painel
+					</a>
+				</div>
+			</div>
+		),
 		Wrap: ({ children }) => (
 			<TRPCProvider trpcClient={trpcClient} queryClient={queryClient}>
 				{children}

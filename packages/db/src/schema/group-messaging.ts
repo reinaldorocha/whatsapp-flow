@@ -36,7 +36,14 @@ export type GroupScheduleStatus =
 	| "pausada"
 	| "cancelada"
 	| "concluida";
-export type GroupMessageType = "texto" | "imagem" | "link";
+export type GroupMessageType =
+	| "texto"
+	| "imagem"
+	| "link"
+	| "video"
+	| "audio"
+	| "documento"
+	| "figurinha";
 export type GroupScheduleRunStatus =
 	| "executando"
 	| "concluida"

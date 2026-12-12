@@ -22,9 +22,9 @@ O `<tenantId>` é o id da organização (aparece pronto na tela
 2. No painel do Getfy (Integrações → Webhooks), crie um webhook com essa
    URL e marque os eventos desejados — no mínimo **Pix gerado** e
    **Pedido pago**.
-3. Token (recomendado): defina `GETFY_WEBHOOK_TOKEN` no ambiente do
+3. Token (obrigatório): defina `GETFY_WEBHOOK_TOKEN` no ambiente do
    servidor e cole o mesmo valor no campo de token do webhook no Getfy.
-   Sem a variável, o endpoint aceita sem token.
+   Sem a variável, o endpoint recusa todos os eventos (401) — sem token, qualquer pessoa poderia forjar eventos de compra.
 4. De volta ao CRM, na mesma seção, escolha qual fluxo cada evento
    dispara. O fluxo precisa estar **ativo** e ter um dispositivo.
 

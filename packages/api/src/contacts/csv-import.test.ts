@@ -135,4 +135,15 @@ describe("importContactsCsv", () => {
 		expect(report.ignorados).toHaveLength(1);
 		expect(report.ignorados[0]?.motivo).toContain("banco fora do ar");
 	});
+
+	test("coluna produtos vira tag produto:<nome> para segmento", () => {
+		const parsed = parseContactsCsv(
+			"nome;telefone;produtos\nMaria;86999990000;Curso A|Curso B",
+		);
+		expect(parsed.rows[0]?.produtos).toEqual(["Curso A", "Curso B"]);
+		expect(parsed.rows[0]?.tags).toEqual([
+			"produto:Curso A",
+			"produto:Curso B",
+		]);
+	});
 });

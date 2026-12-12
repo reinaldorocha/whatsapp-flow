@@ -1,6 +1,9 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { requireTenantMembership } from "../authorization/tenant-access";
+import {
+	requireTenantMembership,
+	requireTenantWriteAccess,
+} from "../authorization/tenant-access";
 import { protectedProcedure, router } from "../index";
 import {
 	clearContactPause,
@@ -53,7 +56,7 @@ export const contactPauseRouter = router({
 			}),
 		)
 		.mutation(async ({ ctx, input }) => {
-			await requireTenantMembership(
+			await requireTenantWriteAccess(
 				ctx.db,
 				input.tenantId,
 				ctx.session.user.id,

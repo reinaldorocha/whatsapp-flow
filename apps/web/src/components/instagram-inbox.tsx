@@ -35,6 +35,11 @@ export function InstagramInbox({
 	const trpc = useTRPC();
 	const [selectedId, setSelectedId] = useState<string | null>(null);
 	const [draft, setDraft] = useState("");
+	const [busca, setBusca] = useState("");
+	const [filtro, setFiltro] = useState<
+		"todas" | "ativas" | "pausadas" | "nao-lidas"
+	>("todas");
+	const [tagsDraft, setTagsDraft] = useState<string | null>(null);
 	const {
 		data: conversations = [],
 		refetch: refetchConversations,
@@ -81,21 +86,70 @@ export function InstagramInbox({
 		}),
 	);
 
+	const tagsMut = useMutation(
+		trpc.instagramInbox.setContactTags.mutationOptions({
+			onSuccess: () => {
+				toast.success("Tags do contato atualizadas");
+				setTagsDraft(null);
+				void refetchConversation();
+			},
+			onError: (error) => toast.error(error.message),
+		}),
+	);
+	const conversasFiltradas = conversations.filter((item) => {
+		if (filtro === "ativas" && item.pause) return false;
+		if (filtro === "pausadas" && !item.pause) return false;
+		if (filtro === "nao-lidas" && item.unreadCount === 0) return false;
+		const termo = busca.trim().toLowerCase();
+		if (!termo) return true;
+		return [item.username, item.igsid, item.lastMessageText]
+			.filter(Boolean)
+			.some((valor) => String(valor).toLowerCase().includes(termo));
+	});
+
 	return (
 		<div className="grid gap-4 lg:grid-cols-[320px_1fr]">
 			<section className="flex flex-col gap-2 rounded-lg border p-3">
 				<h2 className="flex items-center gap-2 font-semibold text-sm">
 					<Camera className="size-4" /> Conversas de @{username}
 				</h2>
+				<Input
+					aria-label="Buscar conversas"
+					placeholder="Buscar conversas"
+					value={busca}
+					onChange={(event) => setBusca(event.target.value)}
+					className="h-8 text-xs"
+				/>
+				<div className="flex flex-wrap gap-1">
+					{(
+						[
+							["todas", "Todas"],
+							["ativas", "Ativas"],
+							["pausadas", "Pausadas"],
+							["nao-lidas", "Não lidas"],
+						] as const
+					).map(([valor, rotulo]) => (
+						<Button
+							key={valor}
+							type="button"
+							size="sm"
+							variant={filtro === valor ? "default" : "outline"}
+							className="h-6 px-2 text-[11px]"
+							onClick={() => setFiltro(valor)}
+						>
+							{rotulo}
+						</Button>
+					))}
+				</div>
 				{isLoading ? (
 					<p className="text-muted-foreground text-xs">Carregando...</p>
-				) : conversations.length === 0 ? (
+				) : conversasFiltradas.length === 0 ? (
 					<p className="text-muted-foreground text-xs">
-						Nenhuma conversa ainda. Elas aparecem quando alguém comenta,
+						Nenhuma conversa neste filtro. Elas aparecem quando alguém comenta,
 						responde a story ou chama na DM.
 					</p>
 				) : (
-					conversations.map((item) => (
+					conversasFiltradas.map((item) => (
 						<button
 							key={item.id}
 							type="button"
@@ -230,6 +284,36 @@ export function InstagramInbox({
 							{` · ${conversation.outboundLastHour}/200 DMs enviadas na última hora`}
 						</p>
 
+						<div className="flex items-center gap-2">
+							<Input
+								aria-label="Tags do contato (separadas por vírgula)"
+								placeholder="Tags separadas por vírgula"
+								value={tagsDraft ?? conversation.contact.tags.join(", ")}
+								onChange={(event) => setTagsDraft(event.target.value)}
+								className="h-8 text-xs"
+							/>
+							<Button
+								type="button"
+								size="sm"
+								variant="outline"
+								className="h-8 text-xs"
+								disabled={tagsDraft === null || tagsMut.isPending}
+								onClick={() =>
+									tagsMut.mutate({
+										tenantId,
+										accountId,
+										instagramContactId: selectedId,
+										tagNames: (tagsDraft ?? "")
+											.split(",")
+											.map((name) => name.trim())
+											.filter(Boolean),
+									})
+								}
+							>
+								Salvar tags
+							</Button>
+						</div>
+
 						<div className="flex max-h-[420px] flex-1 flex-col gap-2 overflow-y-auto pr-1">
 							{conversation.messages.length === 0 ? (
 								<p className="text-muted-foreground text-xs">
@@ -272,6 +356,7 @@ export function InstagramInbox({
 
 						<div className="flex items-center gap-2 border-t pt-2">
 							<Input
+								aria-label="Responder manualmente na DM"
 								placeholder="Responder manualmente na DM (pausa a automação por 24h)"
 								value={draft}
 								onChange={(event) => setDraft(event.target.value)}

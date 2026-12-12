@@ -102,3 +102,59 @@ Requisito adicional (11/12/2026): **tudo em português (pt-BR)** — textos novo
   - **Validação em banco limpo local** (Postgres embarcado novo, sem contorno manual): migrações 0000→0015 do zero (**16 aplicadas, 70 tabelas**), cadastro e login 200, dados fictícios "Loja Exemplo" e rotas novas respondendo 200: `group.list/participants/detalhe/automationSettings/saveAutomationSettings/moderationLogs`, `community.list/detalhe`, `groupConversation.listGroups/listGroupTags/getConversation/listParticipants/listBroadcasts/previewBroadcast`, `groupSchedule.options/list/previewNext/create/pause/cancel`, `campaign.list/audienceOptions/previewAudience(grupos)/create(grupos, rascunho)` e `rbac.me(tenantId)` do dono.
   - **Prints novos** em `prints/` (1440px, dados fictícios "Loja Exemplo", conferidos visualmente um a um): `grupos.png` (tela em abas), `grupo-conversa.png`, `grupo-agendamentos.png`, `campanha-grupos.png`, `comunidades.png`. PNGs não sobem pelo snapshot do conector GitHub (limitação conhecida) — ficam só nesta cópia local.
   - **Falta validar com número real de teste na VPS**: criação/gestão de grupo e comunidade, foto/convite/participantes/avisos, menções e mídia em grupo, disparo/agendamento/campanha reais, gatilhos de entrada/saída, apagar/remover da moderação, boas-vindas e a sincronização de comunidades ao conectar — tudo só foi testado com mocks e dados fictícios.
+
+- 11–12/12/2026: **Auditoria completa pré-VPS integrada** (quatro frentes no
+  mesmo código — paridade UaiFlow, paridade ZapRei, backend/segurança,
+  frontend/docker/guia — mais integração/validação final). Matriz completa
+  em `docs/PARIDADE.md`: UaiFlow 47 itens (38 portados, 5 parciais, 2 não
+  portados, 2 fora de escopo) e ZapRei 43 itens (36 portados, 3 parciais,
+  1 não portado, 3 fora de escopo; relatórios de vendas fora por decisão
+  do dono, senha de acesso e Evolution GO não portados).
+  - **UaiFlow portado na auditoria**: importação JSON do UaiFlow
+    (clássica+grafo), múltiplos gatilhos no motor, copiar configuração de
+    outra conta, buscar menu/ice da Meta, payloads `automation:<id>`/URL,
+    re-disparo do último fluxo, `{{is_follower}}`, capa de vídeo, busca/
+    filtros/tags na caixa IG, busca/permalink em publicações; na
+    integração, `channel_active` e conta principal/default (migração
+    `0016_instagram_canal_conta_principal`, switch na UI, teste). Editor
+    de múltiplos gatilhos ficou parcial documentado (motor suporta).
+  - **ZapRei**: a frente foi bloqueada por checagem de risco e só leu; a
+    integração portou variáveis faltantes (primeiro nome, valor pago com
+    juros, rótulo do pagamento, QR Pix, order bumps, itens), presets de
+    condição Getfy (+ operador não-vazio), presets de público
+    compradores/importados, coluna produtos no CSV (tag `produto:<nome>`),
+    tipos de campanha vídeo/áudio/documento/figurinha e teste real de
+    fluxo para número informado com confirmação. Catálogo de produtos
+    parcial (sem fonte segura); patch do carrinho conferido por leitura,
+    phpunit pendente e privacidade documentada no checklist.
+  - **Backend/segurança (9 correções)**: webhooks fail-closed sem
+    token/secret (Getfy+IG, 401 — vale sobre qualquer doc antiga), viewer
+    não escreve/envia, SSRF em mídia por URL, delay em loop, dedupe Getfy
+    (renovação/Pix regenerado), teto IG 200/h atômico + claim de evento,
+    teto de campanha no fuso Fortaleza, rate limit + OAuth, campanha
+    travada (sweep + transação). Conhecidos não corrigidos em
+    `docs/PARIDADE.md`.
+  - **Frontend/docker/guia**: tela de erro pt-BR, labels/aria, status de
+    canal pt-BR, 3 variáveis de env, rotação de log, `.dockerignore`,
+    guia corrigido (checkout `crm-unico` obrigatório, backup completo,
+    rollback, checklist seção 12, token Getfy fail-closed).
+  - **Validação final (números reais)**: `packages/api` **423 pass / 0
+    fail** (402 base + 18 das frentes + 3 da integração);
+    `packages/whatsapp --isolate` **65 pass / 1 fail pré-existente**
+    (`deviceProviderSecret` no mock); `migrate.test` 11/0; rate-limit do
+    server 3/0; typecheck limpo em web/server/whatsapp/storage/ui/db/env/
+    auth e `packages/api` mantendo os 25 erros pré-existentes em testes
+    não tocados; build do web ok. Banco limpo do zero (Postgres embarcado
+    novo): migrações 0000→0016 (**17 aplicadas, 70 tabelas**, colunas
+    `channel_active`/`is_default` presentes), cadastro e login 200,
+    fumaça 200 em painel, fluxos, dispositivos, getfy (mappings/rules),
+    instagram (contas/modelos), caixas WhatsApp, grupos, comunidades,
+    conversa/agendamentos de grupo, campanhas (lista/opções/opt-outs),
+    contatos e `rbac.me`; páginas públicas 200 (404 p/ organização
+    inexistente), descadastro com token inválido 400, webhooks Getfy/IG
+    sem token/assinatura 401. Caixa IG sem `accountId` retorna 400 e com
+    conta fictícia 404, como esperado sem conta conectada.
+  - **Limites**: sem Docker neste ambiente (compose não executado), sem
+    conta/número real, sem PHP para o patch do Getfy. Primeira validação
+    real na VPS com número/conta de teste, pelo checklist da seção 12 do
+    `README-INSTALACAO.md`.

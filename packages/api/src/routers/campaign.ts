@@ -17,7 +17,10 @@ import { device } from "@whatsapp-flow/db/schema/device";
 import { and, asc, count, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { writeAuditLog } from "../audit-log";
-import { requireTenantMembership } from "../authorization/tenant-access";
+import {
+	requireTenantMembership,
+	requireTenantWriteAccess,
+} from "../authorization/tenant-access";
 import { isCampaignEmailProviderConfigured } from "../campaigns/email";
 import {
 	cancelCampaignById,
@@ -78,7 +81,17 @@ const campaignInputSchema = z.object({
 	subject: z.string().trim().max(200).nullable().optional(),
 	body: z.string().trim().min(1).max(4000),
 	/** texto | imagem | link (WhatsApp). */
-	messageType: z.enum(["texto", "imagem", "link"]).default("texto"),
+	messageType: z
+		.enum([
+			"texto",
+			"imagem",
+			"link",
+			"video",
+			"audio",
+			"documento",
+			"figurinha",
+		])
+		.default("texto"),
 	mediaUrl: z.string().trim().max(2000).nullable().optional(),
 	audience: audienceSchema,
 	onlyPriorRelationship: z.boolean().default(true),
@@ -101,8 +114,11 @@ async function requireCampaign(
 	tenantId: string,
 	userId: string,
 	campaignId: string,
+	/** Escrita (pausar/retomar/cancelar) exige papel de operador+. */
+	write = false,
 ) {
-	await requireTenantMembership(db, tenantId, userId);
+	if (write) await requireTenantWriteAccess(db, tenantId, userId);
+	else await requireTenantMembership(db, tenantId, userId);
 	const [row] = await db
 		.select()
 		.from(campaign)
@@ -122,7 +138,7 @@ async function validateCampaignInput(
 	userId: string,
 	input: CampaignInput,
 ) {
-	await requireTenantMembership(db, input.tenantId, userId);
+	await requireTenantWriteAccess(db, input.tenantId, userId);
 	const pacingError = validateCampaignPacing(input);
 	if (pacingError)
 		throw new TRPCError({ code: "BAD_REQUEST", message: pacingError });
@@ -640,37 +656,12 @@ export const campaignRouter = router({
 					: input.acao === "agendar"
 						? "agendada"
 						: "enviando";
-			await ctx.db.insert(campaign).values({
-				id: campaignId,
-				tenantId: input.tenantId,
-				createdByUserId: ctx.session.user.id,
-				deviceId:
-					input.channel === "whatsapp" ? (input.deviceId ?? null) : null,
-				channel: input.channel,
-				name: input.name,
-				status,
-				subject: input.channel === "email" ? (input.subject ?? null) : null,
-				body: input.body,
-				messageType: input.channel === "whatsapp" ? input.messageType : "texto",
-				mediaUrl:
-					input.channel === "whatsapp" && input.messageType !== "texto"
-						? (input.mediaUrl ?? null)
-						: null,
-				audience: input.audience as CampaignAudience,
-				onlyPriorRelationship:
-					input.audience.tipo === "grupos"
-						? false
-						: input.onlyPriorRelationship,
-				intervalMinSeconds: input.intervalMinSeconds,
-				intervalMaxSeconds: input.intervalMaxSeconds,
-				dailyLimit: input.dailyLimit,
-				dailyLimitGrowth: input.dailyLimitGrowth,
-				allowTransactionalSmtp:
-					input.channel === "email" ? input.allowTransactionalSmtp : false,
-				scheduledAt: input.acao === "agendar" ? input.scheduledAt : null,
-			});
 
+			// Resolve o público ANTES de gravar e grava campanha +
+			// destinatários numa transação: falha no meio não deixa
+			// campanha "enviando" sem destinatários (travada).
 			let resumo = { total: 0, enviaveis: 0, optOut: 0, semDestino: 0 };
+			let recipientRows: (typeof campaignRecipient.$inferInsert)[] = [];
 			if (input.acao !== "rascunho" && input.audience.tipo === "grupos") {
 				const resolvedGroups = await resolveGroupCampaignAudience(ctx.db, {
 					deviceId: input.deviceId ?? "",
@@ -684,31 +675,21 @@ export const campaignRouter = router({
 					optOut: 0,
 					semDestino: resolvedGroups.withoutDestination,
 				};
-				if (resolvedGroups.recipients.length > 0) {
-					await ctx.db.insert(campaignRecipient).values(
-						resolvedGroups.recipients.map((recipient) => ({
-							id: crypto.randomUUID(),
-							campaignId,
-							contactId: null,
-							groupId: recipient.groupId,
-							channel: "whatsapp" as const,
-							destination: recipient.destination,
-							name: recipient.name,
-							status: recipient.isMember
-								? ("pendente" as const)
-								: ("ignorado" as const),
-							error: recipient.isMember
-								? null
-								: "O número não é mais membro deste grupo",
-						})),
-					);
-				}
-				await enqueueCampaignDispatch(
+				recipientRows = resolvedGroups.recipients.map((recipient) => ({
+					id: crypto.randomUUID(),
 					campaignId,
-					input.acao === "agendar" && input.scheduledAt
-						? input.scheduledAt
-						: now,
-				);
+					contactId: null,
+					groupId: recipient.groupId,
+					channel: "whatsapp" as const,
+					destination: recipient.destination,
+					name: recipient.name,
+					status: recipient.isMember
+						? ("pendente" as const)
+						: ("ignorado" as const),
+					error: recipient.isMember
+						? null
+						: "O número não é mais membro deste grupo",
+				}));
 			} else if (input.acao !== "rascunho") {
 				const resolved = await resolveCampaignAudience(ctx.db, {
 					tenantId: input.tenantId,
@@ -718,24 +699,60 @@ export const campaignRouter = router({
 					onlyPriorRelationship: input.onlyPriorRelationship,
 				});
 				resumo = audienceSummary(resolved);
-				if (resolved.recipients.length > 0) {
-					await ctx.db.insert(campaignRecipient).values(
-						resolved.recipients.map((recipient) => ({
-							id: crypto.randomUUID(),
-							campaignId,
-							contactId: recipient.contactId,
-							channel: input.channel,
-							destination: recipient.destination,
-							name: recipient.name,
-							status: recipient.optedOut
-								? ("opt_out" as const)
-								: ("pendente" as const),
-							error: recipient.optedOut
-								? "Contato em opt-out (pediu para não receber)"
-								: null,
-						})),
-					);
+				recipientRows = resolved.recipients.map((recipient) => ({
+					id: crypto.randomUUID(),
+					campaignId,
+					contactId: recipient.contactId,
+					channel: input.channel,
+					destination: recipient.destination,
+					name: recipient.name,
+					status: recipient.optedOut
+						? ("opt_out" as const)
+						: ("pendente" as const),
+					error: recipient.optedOut
+						? "Contato em opt-out (pediu para não receber)"
+						: null,
+				}));
+			}
+
+			await ctx.db.transaction(async (tx) => {
+				await tx.insert(campaign).values({
+					id: campaignId,
+					tenantId: input.tenantId,
+					createdByUserId: ctx.session.user.id,
+					deviceId:
+						input.channel === "whatsapp" ? (input.deviceId ?? null) : null,
+					channel: input.channel,
+					name: input.name,
+					status,
+					subject: input.channel === "email" ? (input.subject ?? null) : null,
+					body: input.body,
+					messageType:
+						input.channel === "whatsapp" ? input.messageType : "texto",
+					mediaUrl:
+						input.channel === "whatsapp" && input.messageType !== "texto"
+							? (input.mediaUrl ?? null)
+							: null,
+					audience: input.audience as CampaignAudience,
+					onlyPriorRelationship:
+						input.audience.tipo === "grupos"
+							? false
+							: input.onlyPriorRelationship,
+					intervalMinSeconds: input.intervalMinSeconds,
+					intervalMaxSeconds: input.intervalMaxSeconds,
+					dailyLimit: input.dailyLimit,
+					dailyLimitGrowth: input.dailyLimitGrowth,
+					allowTransactionalSmtp:
+						input.channel === "email" ? input.allowTransactionalSmtp : false,
+					scheduledAt: input.acao === "agendar" ? input.scheduledAt : null,
+				});
+				if (recipientRows.length > 0) {
+					await tx.insert(campaignRecipient).values(recipientRows);
 				}
+			});
+			if (input.acao !== "rascunho") {
+				// Se este enqueue falhar, a varredura de campanhas travadas
+				// (sweepStuckCampaigns, 1min) retoma a campanha.
 				await enqueueCampaignDispatch(
 					campaignId,
 					input.acao === "agendar" && input.scheduledAt
@@ -768,6 +785,7 @@ export const campaignRouter = router({
 				input.tenantId,
 				ctx.session.user.id,
 				input.campaignId,
+				true,
 			);
 			const result = await pauseCampaignById(ctx.db, input.campaignId);
 			if (!result.ok)
@@ -785,6 +803,7 @@ export const campaignRouter = router({
 				input.tenantId,
 				ctx.session.user.id,
 				input.campaignId,
+				true,
 			);
 			const result = await resumeCampaignById(ctx.db, input.campaignId);
 			if (!result.ok)
@@ -802,6 +821,7 @@ export const campaignRouter = router({
 				input.tenantId,
 				ctx.session.user.id,
 				input.campaignId,
+				true,
 			);
 			const result = await cancelCampaignById(ctx.db, input.campaignId);
 			if (!result.ok)
@@ -849,7 +869,7 @@ export const campaignRouter = router({
 			}),
 		)
 		.mutation(async ({ ctx, input }) => {
-			await requireTenantMembership(
+			await requireTenantWriteAccess(
 				ctx.db,
 				input.tenantId,
 				ctx.session.user.id,

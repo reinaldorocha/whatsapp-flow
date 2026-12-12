@@ -60,7 +60,14 @@ export type CampaignRecord = {
 	/** Tipo de público (ex.: "grupos"); opcional p/ compatibilidade. */
 	audienceTipo?: string;
 	/** texto | imagem | link (WhatsApp). */
-	messageType?: "texto" | "imagem" | "link";
+	messageType?:
+		| "texto"
+		| "imagem"
+		| "link"
+		| "video"
+		| "audio"
+		| "documento"
+		| "figurinha";
 	mediaUrl?: string | null;
 };
 

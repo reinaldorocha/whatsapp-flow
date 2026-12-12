@@ -6,7 +6,14 @@ import { renderCampaignTemplate } from "../campaigns/protections";
  * Baileys existente (`sendDeviceMessage`) já suporta.
  */
 
-export type TipoMensagemGrupo = "texto" | "imagem" | "link";
+export type TipoMensagemGrupo =
+	| "texto"
+	| "imagem"
+	| "link"
+	| "video"
+	| "audio"
+	| "documento"
+	| "figurinha";
 
 export type MensagemGrupo = {
 	messageType: TipoMensagemGrupo;

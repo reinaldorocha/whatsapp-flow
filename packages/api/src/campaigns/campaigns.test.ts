@@ -12,8 +12,10 @@ import {
 	createUnsubscribeToken,
 	dailyLimitForDay,
 	listUnsubscribeHeaders,
+	nextDayStart,
 	randomIntervalMs,
 	renderCampaignTemplate,
+	startOfDay,
 	validateCampaignPacing,
 	verifyUnsubscribeToken,
 } from "./protections";
@@ -192,10 +194,20 @@ describe("proteções de campanha", () => {
 		expect(dailyLimitForDay(50, 10, 9)).toBe(140);
 		expect(
 			campaignDayIndex(
-				new Date("2026-12-11T23:00:00"),
-				new Date("2026-12-13T01:00:00"),
+				new Date("2026-12-11T23:00:00-03:00"),
+				new Date("2026-12-13T01:00:00-03:00"),
 			),
 		).toBe(2);
+	});
+
+	test("dia do teto é o de Fortaleza, não o do servidor (UTC)", () => {
+		// 2026-12-12T01:30Z = 22:30 de 11/12 em Fortaleza.
+		const agora = new Date("2026-12-12T01:30:00Z");
+		expect(startOfDay(agora).toISOString()).toBe("2026-12-11T03:00:00.000Z");
+		expect(nextDayStart(agora).toISOString()).toBe("2026-12-12T03:00:05.000Z");
+		expect(campaignDayIndex(new Date("2026-12-11T12:00:00-03:00"), agora)).toBe(
+			0,
+		);
 	});
 
 	test("ritmo agressivo demais é recusado", () => {

@@ -279,6 +279,27 @@ describe("processamento de eventos do Instagram", () => {
 		expect(again.detail).toBe("Já processado");
 	});
 
+	test("claim perdido (retry concorrente) não reprocessa nem duplica DM", async () => {
+		const { store } = fakeStore();
+		const { newEventIds } = await registerInstagramEvents({
+			store,
+			events: [commentEvent("eu quero")],
+		});
+		store.claimEvent = async () => false;
+		let ran = false;
+		const result = await processInstagramEvent({
+			store,
+			eventId: newEventIds[0] as string,
+			runFlow: async () => {
+				ran = true;
+				return { status: "completed" };
+			},
+			resumeSession: async () => false,
+		});
+		expect(result.status).toBe("processando");
+		expect(ran).toBe(false);
+	});
+
 	test("DM retoma sessão em espera antes da palavra-chave", async () => {
 		const { store } = fakeStore({
 			flows: [

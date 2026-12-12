@@ -70,3 +70,4 @@ export type {
 	SyncedGroup,
 	SyncedNewsletter,
 } from "./types";
+export { assertSafeOutboundUrl, isPrivateIpAddress } from "./url-safety";

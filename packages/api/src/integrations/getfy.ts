@@ -29,7 +29,9 @@ import { isValidEmail, normalizePhone } from "../contacts/phone";
  * opcional configurado no webhook do painel dele; aqui ele é conferido
  * contra a variável de ambiente GETFY_WEBHOOK_TOKEN (ou o header
  * x-getfy-token, para testes manuais). Sem GETFY_WEBHOOK_TOKEN definido,
- * o endpoint aceita sem token — configure o token nos dois lados.
+ * o endpoint RECUSA tudo (fail-closed): sem token, qualquer pessoa que
+ * soubesse o tenantId poderia forjar pix_gerado/pedido_pago e disparar
+ * fluxos para telefones arbitrários. Configure o token nos dois lados.
  *
  * Payload (pedido): order{id,status,amount,...}, customer{name,email,
  * phone,docNumber,docType,birthDate}, product{id,name,...},
@@ -196,22 +198,74 @@ export function parseGetfyWebhook(body: unknown): ParseGetfyResult {
 		asString(payload.paymentMethod) ?? asString(payment?.method);
 	const statusPedido = asString(order?.status) ?? asString(payload.status);
 
+	// Idempotência: evento + id, com discriminador quando o MESMO id pode
+	// gerar o evento de novo legitimamente — renovação/atraso de assinatura
+	// (mesmo subscription.id todo mês) e Pix/boleto regenerado do mesmo
+	// pedido (nova transação/código). Sem isso, a 2ª renovação e o Pix novo
+	// eram descartados como duplicados. O discriminador prefere campos do
+	// ciclo/transação; na falta, o dia do timestamp do envelope (reenvio do
+	// Getfy no mesmo dia continua duplicado).
+	const discriminador =
+		asString(pix?.transaction_id) ??
+		asString(boleto?.barcode) ??
+		asString(subscription?.current_period_start) ??
+		asString(subscription?.current_period_end) ??
+		asString(subscription?.next_charge_at) ??
+		asString(subscription?.renewed_at) ??
+		(event.startsWith("assinatura_") && event !== "assinatura_criada"
+			? (asString(root.timestamp) ?? asString(payload.timestamp))?.slice(0, 10)
+			: null);
 	// Sem id de pedido/assinatura/sessão, a idempotência cai para um hash
 	// do payload: reenvio idêntico do Getfy continua sendo duplicado.
 	const dedupeKey = orderId
-		? `${event}:${orderId}`
+		? `${event}:${orderId}${discriminador ? `:${discriminador}` : ""}`
 		: `${event}:hash:${createHash("sha256")
 				.update(JSON.stringify(payload))
 				.digest("hex")
 				.slice(0, 32)}`;
 
-	const valorFormatado =
-		valor === null
+	const moeda = asString(order?.currency) ?? "BRL";
+	const formatarValor = (v: number | null) =>
+		v === null
 			? ""
-			: valor.toLocaleString("pt-BR", {
-					style: "currency",
-					currency: asString(order?.currency) ?? "BRL",
-				});
+			: v.toLocaleString("pt-BR", { style: "currency", currency: moeda });
+	const valorFormatado = formatarValor(valor);
+	// Variáveis do ZapRei: valor pago (com juros), rótulo do pagamento,
+	// QR do Pix, order bumps e lista de itens (principal + bumps).
+	const valorPago =
+		asNumber(payload.paid_amount) ?? asNumber(order?.paid_amount);
+	const rotuloPagamento =
+		asString(payload.paymentMethodName) ??
+		asString(payment?.method_label) ??
+		metodoPagamento;
+	const pixQrCode = asString(pix?.qrCode) ?? asString(pix?.qrcode);
+	const bumpsRaw = Array.isArray(payload.order_bumps)
+		? payload.order_bumps
+		: [];
+	const bumps = bumpsRaw
+		.map((item) => asRecord(item))
+		.filter((item): item is JsonRecord => item !== null)
+		.map((item) => ({
+			nome: asString(item.name) ?? asString(item.product_name) ?? "",
+			valor: asNumber(item.amount) ?? asNumber(item.price),
+		}))
+		.filter((item) => item.nome);
+	const bumpsTotal = bumps.reduce((sum, b) => sum + (b.valor ?? 0), 0);
+	const bumpsLista = bumps
+		.map(
+			(b) =>
+				`• ${b.nome}${b.valor !== null ? ` — ${formatarValor(b.valor)}` : ""}`,
+		)
+		.join("\n");
+	const itensLista = [
+		produto
+			? `• ${produto}${valor !== null ? ` — ${valorFormatado}` : ""}`
+			: "",
+		bumpsLista,
+	]
+		.filter(Boolean)
+		.join("\n");
+	const primeiroNome = nome ? (nome.trim().split(/\s+/)[0] ?? "") : "";
 
 	const variables: Record<string, string> = {
 		evento: event,
@@ -236,8 +290,22 @@ export function parseGetfyWebhook(body: unknown): ParseGetfyResult {
 		produto_id: asString(product?.id) ?? "",
 		oferta_id: asString(offer?.id) ?? asString(plan?.id) ?? "",
 		pix_copia_e_cola: pixCopiaECola ?? "",
+		pix_qrcode: pixQrCode ?? "",
 		boleto_codigo: boletoCodigo ?? "",
 		boleto_url: boletoUrl ?? "",
+		primeiro_nome: primeiroNome,
+		first_name: primeiroNome,
+		valor_pago: valorPago === null ? "" : String(valorPago),
+		valor_pago_formatado: formatarValor(valorPago),
+		rotulo_pagamento: rotuloPagamento ?? "",
+		tem_bumps: bumps.length ? "sim" : "nao",
+		bumps_nomes: bumps.map((b) => b.nome).join(", "),
+		bumps_lista: bumpsLista,
+		bumps_secao: bumps.length ? `Order Bumps:\n${bumpsLista}` : "",
+		bumps_total: bumps.length ? String(bumpsTotal) : "",
+		bumps_total_formatado: bumps.length ? formatarValor(bumpsTotal) : "",
+		itens_lista: itensLista,
+		items_list: itensLista,
 	};
 
 	return {
@@ -285,7 +353,8 @@ export function parseGetfyWebhook(body: unknown): ParseGetfyResult {
 /**
  * Confere o token do webhook. O Getfy manda `Authorization: Bearer <token>`
  * quando o webhook tem token cadastrado; `x-getfy-token` é aceito para
- * teste manual. Sem token configurado (GETFY_WEBHOOK_TOKEN vazio), aceita.
+ * teste manual. Sem token configurado (GETFY_WEBHOOK_TOKEN vazio), recusa
+ * tudo (fail-closed — ver cabeçalho do arquivo).
  */
 export function verifyGetfyToken(input: {
 	authorization: string | null | undefined;
@@ -293,7 +362,7 @@ export function verifyGetfyToken(input: {
 	configuredToken: string | null | undefined;
 }): boolean {
 	const configured = input.configuredToken?.trim();
-	if (!configured) return true;
+	if (!configured) return false;
 	const bearer = input.authorization?.startsWith("Bearer ")
 		? input.authorization.slice("Bearer ".length).trim()
 		: "";

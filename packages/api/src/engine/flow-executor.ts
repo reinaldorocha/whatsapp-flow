@@ -1,5 +1,3 @@
-import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
 import { db } from "@whatsapp-flow/db";
 import {
 	channel,
@@ -63,6 +61,7 @@ import {
 	waitTimeoutJobIdempotencyKey,
 	waitWarningJobIdempotencyKey,
 } from "./job-types";
+import { assertSafeOutboundWebhookUrl } from "./webhook-url-safety";
 import {
 	buildCtaFallbackText,
 	buildLinkPreviewText,
@@ -162,7 +161,8 @@ type TriggerSource =
 	| "getfy"
 	| "instagram"
 	| "group"
-	| "reexecucao";
+	| "reexecucao"
+	| "teste_real";
 
 type FlowExecutionEventInput = {
 	executionLogId: string;
@@ -503,7 +503,7 @@ function evaluateCondition(
 	if (field === "message.text") resolved = ctx.incomingText;
 	else if (field.startsWith("variables.")) {
 		resolved = ctx.variables[field.slice("variables.".length)] ?? "";
-	} else resolved = field;
+	} else resolved = ctx.variables[field] ?? field;
 
 	switch (operator) {
 		case "equals":
@@ -512,6 +512,10 @@ function evaluateCondition(
 			return resolved.toLowerCase().includes(value.toLowerCase());
 		case "starts-with":
 			return resolved.toLowerCase().startsWith(value.toLowerCase());
+		case "not-empty":
+			return resolved.trim() !== "";
+		case "empty":
+			return resolved.trim() === "";
 		case "regex":
 			try {
 				return new RegExp(value).test(resolved);
@@ -1956,62 +1960,6 @@ async function recordOutboundMessage(
 	}
 }
 
-function isPrivateIpAddress(address: string) {
-	if (address === "::1" || address.toLowerCase().startsWith("fe80:"))
-		return true;
-	if (address.startsWith("::ffff:")) {
-		return isPrivateIpAddress(address.slice("::ffff:".length));
-	}
-
-	const parts = address.split(".").map((part) => Number(part));
-	if (parts.length === 4 && parts.every((part) => Number.isInteger(part))) {
-		const [a, b] = parts as [number, number, number, number];
-		return (
-			a === 10 ||
-			a === 127 ||
-			(a === 169 && b === 254) ||
-			(a === 172 && b >= 16 && b <= 31) ||
-			(a === 192 && b === 168) ||
-			a === 0
-		);
-	}
-
-	return address.startsWith("fc") || address.startsWith("fd");
-}
-
-async function assertSafeWebhookUrl(value: string) {
-	let url: URL;
-	try {
-		url = new URL(value);
-	} catch {
-		throw new Error("Webhook URL is invalid");
-	}
-
-	if (url.protocol !== "https:" && url.protocol !== "http:") {
-		throw new Error("Webhook URL must use HTTP or HTTPS");
-	}
-	if (url.username || url.password) {
-		throw new Error("Webhook URL cannot include credentials");
-	}
-
-	const hostname = url.hostname.toLowerCase();
-	if (hostname === "localhost" || hostname.endsWith(".localhost")) {
-		throw new Error("Webhook URL cannot target localhost");
-	}
-
-	let resolved: { address: string }[];
-	try {
-		resolved = isIP(hostname)
-			? [{ address: hostname }]
-			: await lookup(hostname, { all: true });
-	} catch {
-		throw new Error("Webhook URL host cannot be resolved");
-	}
-	if (resolved.some((item) => isPrivateIpAddress(item.address))) {
-		throw new Error("Webhook URL cannot target private networks");
-	}
-}
-
 async function fetchWebhookUrl(
 	value: string,
 	method: string,
@@ -2022,7 +1970,7 @@ async function fetchWebhookUrl(
 	let currentMethod = method;
 	const initialOrigin = new URL(value).origin;
 	for (let redirectCount = 0; redirectCount <= 3; redirectCount += 1) {
-		await assertSafeWebhookUrl(currentUrl);
+		await assertSafeOutboundWebhookUrl(currentUrl);
 		const sameOrigin = new URL(currentUrl).origin === initialOrigin;
 		const requestHeaders = sameOrigin
 			? headers
@@ -2293,6 +2241,12 @@ async function scheduleDelayContinuation(
 		idempotencyKey: delayFlowContinuationJobIdempotencyKey({
 			executionLogId: ctx.logId,
 			nodeId: node.id,
+			// Loop que volta ao mesmo Aguardar: cada volta é um job novo
+			// (o resultado "scheduled:" desta volta já foi registrado).
+			occurrence: ctx.nodeResults.filter(
+				(result) =>
+					result.nodeId === node.id && result.output?.startsWith("scheduled:"),
+			).length,
 		}),
 	});
 

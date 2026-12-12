@@ -76,7 +76,14 @@ const VARIAVEIS = [
 
 type Channel = "whatsapp" | "email";
 type AudienceTipo = "lista" | "tag" | "segmento" | "grupos";
-type TipoMensagem = "texto" | "imagem" | "link";
+type TipoMensagem =
+	| "texto"
+	| "imagem"
+	| "link"
+	| "video"
+	| "audio"
+	| "documento"
+	| "figurinha";
 
 function CampaignsPage() {
 	const organization = useActiveOrganization();
@@ -713,6 +720,30 @@ function CampaignsPage() {
 										]}
 									/>
 								</Campo>
+								{tipo !== "grupos" ? (
+									<div className="flex flex-wrap gap-2 text-xs">
+										<button
+											type="button"
+											className="rounded-md border px-2 py-1"
+											onClick={() => {
+												setTipo("segmento");
+												setOrigens(["getfy"]);
+											}}
+										>
+											Preset: compradores (Getfy)
+										</button>
+										<button
+											type="button"
+											className="rounded-md border px-2 py-1"
+											onClick={() => {
+												setTipo("segmento");
+												setOrigens(["importacao"]);
+											}}
+										>
+											Preset: importados (CSV)
+										</button>
+									</div>
+								) : null}
 								{tipo === "grupos" ? (
 									<div className="flex min-w-0 flex-col gap-3 text-xs">
 										<CaixaSelecao
@@ -993,6 +1024,13 @@ function CampaignsPage() {
 											{ value: "texto", label: "Texto" },
 											{ value: "imagem", label: "Imagem (URL) + legenda" },
 											{ value: "link", label: "Texto com link (prévia)" },
+											{ value: "video", label: "Vídeo (URL) + legenda" },
+											{ value: "audio", label: "Áudio (URL)" },
+											{
+												value: "documento",
+												label: "Documento (URL) + legenda",
+											},
+											{ value: "figurinha", label: "Figurinha (URL .webp)" },
 										]}
 									/>
 								</Campo>

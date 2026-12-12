@@ -17,3 +17,7 @@ dist
 .DS_Store
 coverage
 **/coverage
+prints
+FRENTE-*.md
+PATCH-GETFY.md
+PROGRESSO.md

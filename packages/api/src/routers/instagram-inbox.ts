@@ -4,7 +4,10 @@ import { inboxMessage, inboxThread } from "@whatsapp-flow/db/schema/inbox";
 import { instagramContact } from "@whatsapp-flow/db/schema/instagram";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
-import { requireTenantMembership } from "../authorization/tenant-access";
+import {
+	requireTenantMembership,
+	requireTenantWriteAccess,
+} from "../authorization/tenant-access";
 import { protectedProcedure, router } from "../index";
 import {
 	createGuardedInstagramClient,
@@ -249,7 +252,7 @@ export const instagramInboxRouter = router({
 			}),
 		)
 		.mutation(async ({ ctx, input }) => {
-			await requireTenantMembership(
+			await requireTenantWriteAccess(
 				ctx.db,
 				input.tenantId,
 				ctx.session.user.id,
@@ -319,7 +322,7 @@ export const instagramInboxRouter = router({
 			}),
 		)
 		.mutation(async ({ ctx, input }) => {
-			await requireTenantMembership(
+			await requireTenantWriteAccess(
 				ctx.db,
 				input.tenantId,
 				ctx.session.user.id,
@@ -350,5 +353,75 @@ export const instagramInboxRouter = router({
 				pausedByUserId: ctx.session.user.id,
 			});
 			return { pause };
+		}),
+
+	/**
+	 * Edita as tags do contato pela conversa (paridade UaiFlow: painel da
+	 * caixa de entrada editava tags). Nomes separados; tag inexistente é
+	 * criada para o usuário. Aplica no contato-sombra e no unificado,
+	 * que é como a tela exibe (união dos dois).
+	 */
+	setContactTags: protectedProcedure
+		.input(
+			z.object({
+				tenantId: z.string().min(1),
+				accountId: z.string().min(1),
+				instagramContactId: z.string().min(1),
+				tagNames: z.array(z.string().trim().min(1).max(60)).max(30),
+			}),
+		)
+		.mutation(async ({ ctx, input }) => {
+			await requireTenantWriteAccess(
+				ctx.db,
+				input.tenantId,
+				ctx.session.user.id,
+			);
+			const account = await requireInstagramAccount(
+				ctx.db,
+				input.tenantId,
+				input.accountId,
+			);
+			const igContact = await requireIgContact(
+				ctx.db,
+				account.id,
+				input.instagramContactId,
+			);
+			const names = [
+				...new Map(
+					input.tagNames.map((name) => [name.toLowerCase(), name]),
+				).values(),
+			];
+			const tagIds: string[] = [];
+			for (const name of names) {
+				const [existing] = await ctx.db
+					.select({ id: tag.id })
+					.from(tag)
+					.where(and(eq(tag.userId, ctx.session.user.id), eq(tag.name, name)))
+					.limit(1);
+				if (existing) {
+					tagIds.push(existing.id);
+				} else {
+					const id = crypto.randomUUID();
+					await ctx.db
+						.insert(tag)
+						.values({ id, userId: ctx.session.user.id, name });
+					tagIds.push(id);
+				}
+			}
+			const contactIds = [
+				igContact.contactId,
+				...(igContact.unifiedContactId ? [igContact.unifiedContactId] : []),
+			];
+			for (const contactId of contactIds) {
+				await ctx.db
+					.delete(contactTag)
+					.where(eq(contactTag.contactId, contactId));
+				if (tagIds.length) {
+					await ctx.db
+						.insert(contactTag)
+						.values(tagIds.map((tagId) => ({ contactId, tagId })));
+				}
+			}
+			return { tags: names };
 		}),
 });

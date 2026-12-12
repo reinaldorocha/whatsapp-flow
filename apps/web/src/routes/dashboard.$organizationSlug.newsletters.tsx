@@ -74,7 +74,7 @@ function NewslettersPage() {
 			key: "jid",
 			header: "JID",
 			cell: (row: (typeof newsletters)[0]) => (
-				<span className="font-mono text-[10px] text-muted-foreground">
+				<span className="break-all font-mono text-[10px] text-muted-foreground">
 					{row.jid}
 				</span>
 			),
@@ -86,9 +86,11 @@ function NewslettersPage() {
 				<Badge variant="outline" className="h-4 px-1 text-[9px]">
 					{row.verificationStatus === "VERIFIED"
 						? "Verificado"
-						: row.verificationStatus
-							? row.verificationStatus
-							: "Não verificado"}
+						: row.verificationStatus === "UNVERIFIED"
+							? "Não verificado"
+							: row.verificationStatus
+								? "Verificação pendente"
+								: "Não verificado"}
 				</Badge>
 			),
 		},
@@ -115,7 +117,12 @@ function NewslettersPage() {
 					<DropdownMenu>
 						<DropdownMenuTrigger
 							render={
-								<Button variant="ghost" size="icon-xs" className="size-6" />
+								<Button
+									variant="ghost"
+									size="icon-xs"
+									className="size-6"
+									aria-label={`Ações do canal ${row.name}`}
+								/>
 							}
 						>
 							<MoreHorizontal className="size-3.5" />
@@ -152,6 +159,7 @@ function NewslettersPage() {
 				<Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
 				<Input
 					className="h-8 pl-8 text-xs"
+					aria-label="Buscar canais"
 					placeholder="Buscar canais..."
 					value={search}
 					onChange={(e) => setSearch(e.target.value)}

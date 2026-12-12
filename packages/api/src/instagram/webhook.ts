@@ -18,6 +18,13 @@ export type InstagramMatchType = "contains" | "exact" | "any";
 /** Configuração do gatilho IG gravada em flow.trigger_config. */
 export type InstagramTriggerConfig = {
 	triggerKind: InstagramTriggerKind;
+	/**
+	 * Todos os gatilhos do fluxo (paridade UaiFlow: uma automação podia ter
+	 * comentários + DM + story ao mesmo tempo). Ausente = só `triggerKind`
+	 * (fluxos criados pelo editor atual). O editor mostra o primeiro; os
+	 * demais continuam valendo no motor (ex.: fluxo importado do UaiFlow).
+	 */
+	triggerKinds?: InstagramTriggerKind[];
 	keywords: string[];
 	matchType: InstagramMatchType;
 	/** Post específico (media id); null = qualquer post. (legado, 1 post) */
@@ -79,16 +86,18 @@ export function verifyInstagramChallenge(input: {
 }
 
 /**
- * Valida X-Hub-Signature-256 quando há app secret configurado. Sem secret
- * (ambiente de teste), aceita — em produção o secret é obrigatório, ver
- * docs/INSTAGRAM.md. Com secret, assinatura ausente ou errada é recusada.
+ * Valida X-Hub-Signature-256. Sem app secret configurado RECUSA tudo
+ * (fail-closed): sem assinatura, qualquer pessoa poderia forjar eventos
+ * de comentário/DM e disparar automações. O secret é obrigatório para o
+ * webhook funcionar (ver docs/INSTAGRAM.md); sem ele nenhuma conta
+ * conecta por OAuth de qualquer forma.
  */
 export function verifyInstagramSignature(input: {
 	rawBody: string;
 	signature: string | null | undefined;
 	appSecret: string | null | undefined;
 }): boolean {
-	if (!input.appSecret) return true;
+	if (!input.appSecret) return false;
 	if (!input.signature?.startsWith("sha256=")) return false;
 	const expected = createHmac("sha256", input.appSecret)
 		.update(input.rawBody)
@@ -246,16 +255,20 @@ export function matchesInstagramTrigger(
 	config: InstagramTriggerConfig,
 	event: Pick<ParsedInstagramEvent, "eventType" | "text" | "mediaId">,
 ): boolean {
-	const expectedType =
-		config.triggerKind === "instagram_comment"
+	const kinds = config.triggerKinds?.length
+		? config.triggerKinds
+		: [config.triggerKind];
+	const expectedTypes: string[] = kinds.map((kind) =>
+		kind === "instagram_comment"
 			? "comentario"
-			: config.triggerKind === "instagram_story"
+			: kind === "instagram_story"
 				? "story"
-				: "dm";
+				: "dm",
+	);
 	// Postback/quick-reply contam como DM para o gatilho de DM.
 	const eventMatches =
-		event.eventType === expectedType ||
-		(expectedType === "dm" && event.eventType === "postback");
+		expectedTypes.includes(event.eventType) ||
+		(expectedTypes.includes("dm") && event.eventType === "postback");
 	if (!eventMatches) return false;
 	const postIds = config.postIds?.length
 		? config.postIds
@@ -339,5 +352,26 @@ export function parseInstagramTriggerConfig(
 				.filter(Boolean),
 		),
 	];
-	return { triggerKind: kind, keywords, matchType, postId, postIds, tagNames };
+	const triggerKinds = [
+		...new Set(
+			(Array.isArray(config.triggerKinds) ? config.triggerKinds : [])
+				.map((item) => String(item))
+				.filter(
+					(item): item is InstagramTriggerKind =>
+						item === "instagram_comment" ||
+						item === "instagram_dm" ||
+						item === "instagram_story",
+				),
+		),
+	];
+	if (!triggerKinds.includes(kind)) triggerKinds.unshift(kind);
+	return {
+		triggerKind: kind,
+		triggerKinds,
+		keywords,
+		matchType,
+		postId,
+		postIds,
+		tagNames,
+	};
 }

@@ -45,6 +45,10 @@ export type InstagramContactResult = {
 	instagramContactId: string;
 	contactId: string;
 	optOut: boolean;
+	/** Último fluxo disparado p/ este contato (re-disparo estilo UaiFlow). */
+	lastFlowId?: string | null;
+	/** Segue a conta, quando já conferido alguma vez. */
+	isFollower?: boolean | null;
 };
 
 export interface InstagramStore {
@@ -56,6 +60,13 @@ export interface InstagramStore {
 		event: ParsedInstagramEvent;
 	}): Promise<{ id: string; isNew: boolean }>;
 	getEvent(id: string): Promise<InstagramEventRow | null>;
+	/**
+	 * Reserva o evento para processamento (recebido -> processando) de
+	 * forma atômica; false = outro worker/retry já pegou. Opcional para
+	 * fakes antigos; a implementação Drizzle sempre fornece. Sem claim,
+	 * retry do job após falha no meio reprocessava e duplicava a DM.
+	 */
+	claimEvent?(id: string): Promise<boolean>;
 	updateEvent(
 		id: string,
 		patch: Partial<{
@@ -332,8 +343,15 @@ export async function processInstagramEvent(input: {
 	const row = await input.store.getEvent(input.eventId);
 	if (!row)
 		return { status: "erro", detail: "Evento não encontrado", flowIds: [] };
-	if (row.status !== "recebido") {
+	if (row.status !== "recebido" && row.status !== "processando") {
 		return { status: row.status, detail: "Já processado", flowIds: [] };
+	}
+	if (input.store.claimEvent && !(await input.store.claimEvent(row.id))) {
+		return {
+			status: "processando",
+			detail: "Já em processamento",
+			flowIds: [],
+		};
 	}
 	const event = row.payload as unknown as ParsedInstagramEvent;
 	const account = row.accountId
@@ -425,6 +443,13 @@ export async function processInstagramEvent(input: {
 		media_id: event.mediaId ?? "",
 		profile_url: username ? `https://www.instagram.com/${username}` : "",
 		automation_name: flowRow.name,
+		// Variável do UaiFlow ({{is_follower}}): sim/nao/desconhecido.
+		is_follower:
+			(isFollower ?? contactResult.isFollower) === true
+				? "sim"
+				: (isFollower ?? contactResult.isFollower) === false
+					? "nao"
+					: "desconhecido",
 		// Aliases do UaiFlow e perfil da conta conectada (portão de seguidor).
 		name: profileName ?? username ?? "",
 		first_name: (profileName ?? username ?? "").split(" ")[0] ?? "",
@@ -510,6 +535,14 @@ export async function processInstagramEvent(input: {
 	if (contactResult.optOut) {
 		return finish("ignorado", "Contato em opt-out");
 	}
+	// Canal desligado (channel_active=false): registra na caixa e respeita
+	// opt-out/opt-in acima, mas nenhuma automação dispara nem retoma sessão.
+	if (settings && settings.channelActive === false) {
+		return finish(
+			"ignorado",
+			"Canal do Instagram desligado nesta conta (automações pausadas)",
+		);
+	}
 
 	// Pausa humana: automação não retoma nem dispara enquanto durar.
 	// A mensagem já ficou registrada na caixa de entrada para o humano.
@@ -537,6 +570,49 @@ export async function processInstagramEvent(input: {
 	}
 
 	const flows = await input.store.listActiveInstagramFlows(account.deviceId);
+
+	// Payload "automation:<id>" (menu persistente/ice breaker/resposta
+	// rápida do UaiFlow): dispara aquele fluxo direto, se ativo nesta conta.
+	// No UaiFlow ele enfileirava os follow-ups (link + lembrete); aqui roda
+	// o fluxo inteiro, que é onde link/lembrete moram no CRM.
+	if (event.payload?.startsWith("automation:")) {
+		const targetId = event.payload.slice("automation:".length).trim();
+		const target = flows.find((flowRow) => flowRow.id === targetId);
+		if (target) {
+			const execution = await runOneFlow(target);
+			return finish(
+				execution.status === "failed" ? "erro" : "processado",
+				"Fluxo disparado pelo payload automation:<id>",
+				{ flowId: target.id, executionLogId: execution.logId },
+			);
+		}
+		return finish(
+			"sem_match",
+			"Payload automation:<id> aponta para fluxo inativo ou de outra conta",
+		);
+	}
+
+	// Payload que é uma URL (resposta rápida do UaiFlow com o link no
+	// payload): devolve o link na DM. No UaiFlow ia como botão; aqui vai
+	// como texto pelo canal de sistema (mesmas proteções de janela/teto).
+	if (
+		event.payload &&
+		/^https?:\/\/\S+$/i.test(event.payload.trim()) &&
+		input.sendSystemDm
+	) {
+		try {
+			await input.sendSystemDm({
+				account,
+				igsid: event.igsid,
+				contactId: contactResult.contactId,
+				text: `Aqui está o link que você pediu: ${event.payload.trim()}`,
+			});
+			return finish("processado", "Link do payload enviado na DM");
+		} catch {
+			// segue para a palavra-chave se o envio do link falhar
+		}
+	}
+
 	const candidates = flows
 		.map((flowRow) => ({
 			flowRow,
@@ -567,6 +643,36 @@ export async function processInstagramEvent(input: {
 		}
 		matched.push(flowRow);
 	}
+	// Re-disparo do último fluxo (UaiFlow): quem já estava numa automação
+	// (ex.: comentou, recebeu a confirmação "digite a palavra") e manda a
+	// palavra-chave na DM reentra nela, mesmo se o gatilho dela é de
+	// comentário/story. Só a palavra-chave conta aqui, sem post/tag novos.
+	if (!matched.length && event.eventType === "dm" && contactResult.lastFlowId) {
+		const lastFlow = flows.find(
+			(flowRow) => flowRow.id === contactResult.lastFlowId,
+		);
+		const lastConfig = lastFlow
+			? parseInstagramTriggerConfig(lastFlow.triggerConfig)
+			: null;
+		if (
+			lastFlow &&
+			lastConfig &&
+			matchesInstagramTrigger(
+				{
+					...lastConfig,
+					triggerKind: "instagram_dm",
+					triggerKinds: ["instagram_dm"],
+					postId: null,
+					postIds: [],
+					tagNames: [],
+				},
+				event,
+			)
+		) {
+			matched.push(lastFlow);
+		}
+	}
+
 	// Fluxo padrão (boas-vindas): DM/toque em botão sem palavra-chave
 	// correspondente cai nele, se estiver ligado e ativo nesta conta.
 	let usedDefaultFlow = false;
@@ -677,6 +783,28 @@ export function createInstagramStore(db: Db): InstagramStore {
 				.limit(1);
 			return row ?? null;
 		},
+		async claimEvent(id) {
+			// recebido -> processando; processando parado há +15min (crash
+			// no meio) pode ser retomado pelo retry do job.
+			const staleBefore = new Date(Date.now() - 15 * 60_000);
+			const [claimed] = await db
+				.update(instagramEvent)
+				.set({ status: "processando", updatedAt: new Date() })
+				.where(
+					and(
+						eq(instagramEvent.id, id),
+						or(
+							eq(instagramEvent.status, "recebido"),
+							and(
+								eq(instagramEvent.status, "processando"),
+								lt(instagramEvent.updatedAt, staleBefore),
+							),
+						),
+					),
+				)
+				.returning({ id: instagramEvent.id });
+			return Boolean(claimed);
+		},
 		async updateEvent(id, patch) {
 			await db
 				.update(instagramEvent)
@@ -741,6 +869,8 @@ export function createInstagramStore(db: Db): InstagramStore {
 				.returning({
 					id: instagramContact.id,
 					optOut: instagramContact.optOut,
+					lastFlowId: instagramContact.lastFlowId,
+					isFollower: instagramContact.isFollower,
 				});
 			if (!saved)
 				throw new Error("Não foi possível salvar o contato do Instagram");
@@ -748,6 +878,8 @@ export function createInstagramStore(db: Db): InstagramStore {
 				instagramContactId: saved.id,
 				contactId: savedContact.id,
 				optOut: saved.optOut,
+				lastFlowId: saved.lastFlowId,
+				isFollower: saved.isFollower,
 			};
 		},
 		async setOptOut({ accountId, igsid, optOut }) {

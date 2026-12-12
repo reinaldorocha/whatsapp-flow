@@ -1,28 +1,35 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 
-function isPrivateIpAddress(address: string) {
-	if (address === "::1" || address.toLowerCase().startsWith("fe80:")) {
-		return true;
+// Mesma lógica de packages/whatsapp/src/url-safety.ts (duplicada para não
+// importar o pacote whatsapp inteiro aqui — isso quebra mocks/env).
+function isPrivateIpAddress(address: string): boolean {
+	const normalized = address.toLowerCase();
+	if (normalized === "::1" || normalized === "::") return true;
+	if (normalized.startsWith("::ffff:")) {
+		return isPrivateIpAddress(normalized.slice("::ffff:".length));
 	}
-	if (address.startsWith("::ffff:")) {
-		return isPrivateIpAddress(address.slice("::ffff:".length));
-	}
+	// IPv6 link-local fe80::/10 e unique-local fc00::/7.
+	if (/^fe[89ab][0-9a-f]:/.test(normalized)) return true;
+	if (/^f[cd][0-9a-f]{2}:/.test(normalized)) return true;
 
-	const parts = address.split(".").map((part) => Number(part));
+	const parts = normalized.split(".").map((part) => Number(part));
 	if (parts.length === 4 && parts.every((part) => Number.isInteger(part))) {
 		const [a, b] = parts as [number, number, number, number];
 		return (
+			a === 0 ||
 			a === 10 ||
 			a === 127 ||
-			(a === 169 && b === 254) ||
+			(a === 100 && b >= 64 && b <= 127) || // CGNAT 100.64/10
+			(a === 169 && b === 254) || // link-local / metadados
 			(a === 172 && b >= 16 && b <= 31) ||
+			(a === 192 && b === 0) ||
 			(a === 192 && b === 168) ||
-			a === 0
+			(a === 198 && (b === 18 || b === 19)) || // benchmarking
+			a >= 240
 		);
 	}
-
-	return address.startsWith("fc") || address.startsWith("fd");
+	return false;
 }
 
 export async function assertSafeOutboundWebhookUrl(value: string) {

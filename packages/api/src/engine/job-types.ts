@@ -189,8 +189,19 @@ export function pollResumeJobIdempotencyKey(input: {
 export function delayFlowContinuationJobIdempotencyKey(input: {
 	executionLogId: string;
 	nodeId: string;
+	/**
+	 * Quantas vezes este bloco Aguardar já rodou nesta execução (1, 2, …).
+	 * Sem a ocorrência, um fluxo em loop (condição → aguardar → condição,
+	 * ex.: lembrete de Pix até pagar) reutilizava a chave do job já
+	 * concluído, nenhum job novo era criado e a execução travava em
+	 * "waiting" para sempre.
+	 */
+	occurrence?: number;
 }) {
-	return `flow:continue:${input.executionLogId}:${input.nodeId}`;
+	const occurrence = Math.max(1, Math.floor(input.occurrence ?? 1));
+	return occurrence === 1
+		? `flow:continue:${input.executionLogId}:${input.nodeId}`
+		: `flow:continue:${input.executionLogId}:${input.nodeId}:${occurrence}`;
 }
 
 export function waitWarningJobIdempotencyKey(input: {

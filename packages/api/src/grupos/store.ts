@@ -191,25 +191,49 @@ export async function enviarMensagemParaGrupo(
 		throw new Error(AVISO_META_GRUPOS);
 	}
 	const { mensagem } = input;
+	const media = mensagem.mediaUrl ?? "";
 	const result =
-		mensagem.messageType === "imagem"
+		mensagem.messageType === "video"
 			? await sendDeviceMessage(input.deviceId, input.jid, {
-					type: "image",
-					url: mensagem.mediaUrl ?? "",
+					type: "video",
+					url: media,
 					caption: mensagem.body,
 				})
-			: mensagem.messageType === "link"
+			: mensagem.messageType === "audio"
 				? await sendDeviceMessage(input.deviceId, input.jid, {
-						type: "link-preview",
-						text: mensagem.body.includes(mensagem.mediaUrl ?? "")
-							? mensagem.body
-							: `${mensagem.body}\n${mensagem.mediaUrl ?? ""}`,
-						url: mensagem.mediaUrl ?? "",
+						type: "audio",
+						url: media,
 					})
-				: await sendDeviceMessage(input.deviceId, input.jid, {
-						type: "text",
-						text: mensagem.body,
-					});
+				: mensagem.messageType === "documento"
+					? await sendDeviceMessage(input.deviceId, input.jid, {
+							type: "document",
+							url: media,
+							fileName: "documento",
+							caption: mensagem.body,
+						})
+					: mensagem.messageType === "figurinha"
+						? await sendDeviceMessage(input.deviceId, input.jid, {
+								type: "sticker",
+								url: media,
+							})
+						: mensagem.messageType === "imagem"
+							? await sendDeviceMessage(input.deviceId, input.jid, {
+									type: "image",
+									url: mensagem.mediaUrl ?? "",
+									caption: mensagem.body,
+								})
+							: mensagem.messageType === "link"
+								? await sendDeviceMessage(input.deviceId, input.jid, {
+										type: "link-preview",
+										text: mensagem.body.includes(mensagem.mediaUrl ?? "")
+											? mensagem.body
+											: `${mensagem.body}\n${mensagem.mediaUrl ?? ""}`,
+										url: mensagem.mediaUrl ?? "",
+									})
+								: await sendDeviceMessage(input.deviceId, input.jid, {
+										type: "text",
+										text: mensagem.body,
+									});
 	return { providerMessageId: result.messageId ?? null };
 }
 

@@ -1,4 +1,5 @@
 import { getUrlInfo, type WAMessageKey, type WASocket } from "baileys";
+import { assertSafeOutboundUrl } from "./url-safety";
 
 export type TemplateHeaderParameter =
 	| { type: "text"; text: string }
@@ -86,6 +87,19 @@ export async function sendWhatsAppMessage(
 	jid: string,
 	message: OutgoingMessage,
 ) {
+	// O Baileys baixa a mídia da URL neste processo: sem esta checagem,
+	// uma URL de rede privada/localhost viraria SSRF a partir de bloco
+	// de fluxo, campanha, agendamento ou disparo manual.
+	if (
+		message.type === "image" ||
+		message.type === "video" ||
+		message.type === "audio" ||
+		message.type === "document" ||
+		message.type === "sticker" ||
+		message.type === "link-preview"
+	) {
+		await assertSafeOutboundUrl(message.url);
+	}
 	switch (message.type) {
 		case "text":
 			return socket.sendMessage(jid, {

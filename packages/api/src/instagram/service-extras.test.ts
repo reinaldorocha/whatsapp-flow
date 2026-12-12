@@ -331,4 +331,20 @@ describe("fluxo padrão, opt configurável e pausa no serviço", () => {
 		expect(result.status).toBe("opt_out");
 		expect(state.optOut).toBe(true);
 	});
+
+	test("canal desligado não dispara automação, mas opt-out continua", async () => {
+		const settings = {
+			...defaultInstagramSettings(account.id),
+			channelActive: false,
+		};
+		const { store } = fakeStore({ settings, flows: [flowRow()] });
+		const { result, runs } = await run(store, dmEvent("qual o preço?"));
+		expect(result.status).toBe("ignorado");
+		expect(result.detail).toContain("Canal do Instagram desligado");
+		expect(runs).toEqual([]);
+		const { store: store2, state } = fakeStore({ settings });
+		const opt = await run(store2, dmEvent("parar"));
+		expect(opt.result.status).toBe("opt_out");
+		expect(state.optOut).toBe(true);
+	});
 });

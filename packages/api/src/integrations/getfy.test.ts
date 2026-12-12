@@ -133,7 +133,7 @@ describe("parseGetfyWebhook", () => {
 		const { parsed } = result;
 		expect(parsed.event).toBe("pix_gerado");
 		expect(parsed.orderId).toBe("12345");
-		expect(parsed.dedupeKey).toBe("pix_gerado:12345");
+		expect(parsed.dedupeKey).toBe("pix_gerado:12345:txid-1");
 		expect(parsed.nome).toBe("Maria Silva");
 		expect(parsed.email).toBe("maria@email.com");
 		expect(parsed.telefone).toBe("5586999990000");
@@ -146,6 +146,36 @@ describe("parseGetfyWebhook", () => {
 		expect(parsed.variables.valor_formatado).toContain("197");
 		// Documento não vai para o resumo gravado.
 		expect(JSON.stringify(parsed.summary)).not.toContain("12345678900");
+	});
+
+	test("variáveis ZapRei: primeiro nome, valor pago, rótulo, QR e bumps", () => {
+		const result = parseGetfyWebhook(
+			envelope("pedido_pago", {
+				...payloadPixGerado,
+				paid_amount: 216.7,
+				paymentMethod: "card",
+				paymentMethodName: "Cartão de crédito",
+				order_bumps: [
+					{ product_id: "b1", name: "Bump A", amount: 29.9, currency: "BRL" },
+					{ product_id: "b2", name: "Bump B", amount: 19.9, currency: "BRL" },
+				],
+			}),
+		);
+		expect(result.ok).toBe(true);
+		if (!result.ok) return;
+		const v = result.parsed.variables;
+		expect(v.primeiro_nome).toBe("Maria");
+		expect(v.valor_pago).toBe("216.7");
+		expect(v.valor_pago_formatado).toContain("216");
+		expect(v.rotulo_pagamento).toBe("Cartão de crédito");
+		expect(v.pix_qrcode).toContain("br.gov.bcb.pix");
+		expect(v.tem_bumps).toBe("sim");
+		expect(v.bumps_nomes).toBe("Bump A, Bump B");
+		expect(v.bumps_lista).toContain("Bump A");
+		expect(v.bumps_secao).toContain("Order Bumps:");
+		expect(v.bumps_total).toBe("49.8");
+		expect(v.itens_lista).toContain("Meu Produto");
+		expect(v.itens_lista).toContain("Bump B");
 	});
 
 	test("pedido_pago: mesmo pedido, chave de idempotência diferente do pix", () => {
@@ -201,6 +231,35 @@ describe("parseGetfyWebhook", () => {
 		expect(result.parsed.oferta).toBe("Plano mensal");
 	});
 
+	test("dedupe: renovação de outro mês e Pix regenerado não são duplicados", () => {
+		const renovacao = (timestamp: string) =>
+			parseGetfyWebhook({
+				...envelope("assinatura_renovada", {
+					subscription: { id: 55, status: "active" },
+					customer: { name: "Ana", email: "ana@email.com" },
+				}),
+				timestamp,
+			});
+		const dez = renovacao("2026-12-11T15:00:00-03:00");
+		const jan = renovacao("2027-01-11T15:00:00-03:00");
+		const dezReenvio = renovacao("2026-12-11T18:00:00-03:00");
+		if (!dez.ok || !jan.ok || !dezReenvio.ok) throw new Error("parse falhou");
+		expect(jan.parsed.dedupeKey).not.toBe(dez.parsed.dedupeKey);
+		expect(dezReenvio.parsed.dedupeKey).toBe(dez.parsed.dedupeKey);
+
+		const pix = (txid: string) =>
+			parseGetfyWebhook(
+				envelope("pix_gerado", {
+					...payloadPixGerado,
+					pix: { copy_paste: "x", transaction_id: txid },
+				}),
+			);
+		const pix1 = pix("txid-1");
+		const pix2 = pix("txid-2");
+		if (!pix1.ok || !pix2.ok) throw new Error("parse falhou");
+		expect(pix2.parsed.dedupeKey).not.toBe(pix1.parsed.dedupeKey);
+	});
+
 	test("telefone em formatos variados normaliza para DDI+DDD+número", () => {
 		const formatos: [string, string | null][] = [
 			["5586999990000", "5586999990000"],
@@ -235,14 +294,21 @@ describe("parseGetfyWebhook", () => {
 });
 
 describe("verifyGetfyToken", () => {
-	test("sem token configurado aceita; com token exige Bearer igual", () => {
+	test("sem token configurado recusa tudo (fail-closed); com token exige Bearer igual", () => {
 		expect(
 			verifyGetfyToken({
 				authorization: null,
 				headerToken: null,
 				configuredToken: undefined,
 			}),
-		).toBe(true);
+		).toBe(false);
+		expect(
+			verifyGetfyToken({
+				authorization: "Bearer qualquer",
+				headerToken: null,
+				configuredToken: "  ",
+			}),
+		).toBe(false);
 		expect(
 			verifyGetfyToken({
 				authorization: "Bearer segredo",

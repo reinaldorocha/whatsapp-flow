@@ -2,7 +2,7 @@
 
 Módulo de campanhas em **Campanhas** no menu lateral. Dispara para **lista**
 (contatos escolhidos), **tag** ou **segmento** (tags + origem do contato +
-produto comprado via getfy), com agendamento, progresso, pausar/cancelar e
+produto comprado via getfy), com agendamento, progresso, pausar/retomar/cancelar e
 relatório por destinatário (pendente/enviando/enviado/entregue/erro/opt-out/
 cancelado).
 
@@ -95,7 +95,7 @@ banimento do número (QR/Baileys) é avisado na tela.
 
 ## Mensagens programadas para grupos (agendamento recorrente)
 
-Na tela **Grupos**, seção **Mensagens programadas para grupos**:
+Na tela **Grupos**, aba **Agendamentos**:
 agendamento avulso (data/hora) ou recorrente — diário, semanal (dias
 da semana + horário) ou mensal (dia do mês; meses curtos usam o
 último dia) — para um ou vários grupos e/ou tags de grupo, texto,

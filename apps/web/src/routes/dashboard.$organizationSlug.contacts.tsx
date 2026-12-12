@@ -308,6 +308,7 @@ function ContactsPage() {
 				<Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
 				<Input
 					className="h-8 pl-8 text-xs"
+					aria-label="Buscar contatos"
 					placeholder="Buscar contatos..."
 					value={search}
 					onChange={(e) => setSearch(e.target.value)}

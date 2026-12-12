@@ -214,6 +214,7 @@ export function GrupoDisparoDialog({
 						<Campo label="Grupos" hint="Selecione um ou vários grupos.">
 							<Input
 								className="mb-2 h-8 text-xs"
+								aria-label="Buscar grupo"
 								placeholder="Buscar grupo…"
 								value={busca}
 								onChange={(e) => setBusca(e.target.value)}

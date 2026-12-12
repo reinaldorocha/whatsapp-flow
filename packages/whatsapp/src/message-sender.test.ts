@@ -31,10 +31,10 @@ describe("blocos do ZapRei no Baileys (itens 14–16)", () => {
 		const socket = { sendMessage } as never;
 		await sendWhatsAppMessage(socket, "5511999@s.whatsapp.net", {
 			type: "sticker",
-			url: "https://exemplo.com/fig.webp",
+			url: "https://8.8.8.8/fig.webp",
 		});
 		expect(sendMessage).toHaveBeenCalledWith("5511999@s.whatsapp.net", {
-			sticker: { url: "https://exemplo.com/fig.webp" },
+			sticker: { url: "https://8.8.8.8/fig.webp" },
 		});
 
 		await sendWhatsAppMessage(socket, "5511999@s.whatsapp.net", {
@@ -52,16 +52,16 @@ describe("blocos do ZapRei no Baileys (itens 14–16)", () => {
 
 		await sendWhatsAppMessage(socket, "5511999@s.whatsapp.net", {
 			type: "link-preview",
-			text: "Veja:\nhttps://exemplo.com",
-			url: "https://exemplo.com",
+			text: "Veja:\nhttps://8.8.8.8",
+			url: "https://8.8.8.8",
 			title: "Exemplo",
 			description: "Descrição",
 		});
 		expect(sendMessage).toHaveBeenCalledWith("5511999@s.whatsapp.net", {
-			text: "Veja:\nhttps://exemplo.com",
+			text: "Veja:\nhttps://8.8.8.8",
 			linkPreview: {
-				"canonical-url": "https://exemplo.com",
-				"matched-text": "https://exemplo.com",
+				"canonical-url": "https://8.8.8.8",
+				"matched-text": "https://8.8.8.8",
 				title: "Exemplo",
 				description: "Descrição",
 			},
@@ -82,14 +82,14 @@ describe("blocos do ZapRei no Baileys (itens 14–16)", () => {
 				bodyText: "Pague o Pix",
 				buttons: [
 					{ kind: "copiar", label: "Copiar código PIX", value: "CODIGO" },
-					{ kind: "link", label: "Acessar", value: "https://exemplo.com" },
+					{ kind: "link", label: "Acessar", value: "https://8.8.8.8" },
 				],
-				fallbackText: "Pague o Pix\n\nAcessar: https://exemplo.com",
+				fallbackText: "Pague o Pix\n\nAcessar: https://8.8.8.8",
 				copyCodes: ["CODIGO"],
 			},
 		);
 		expect(calls).toEqual([
-			{ text: "Pague o Pix\n\nAcessar: https://exemplo.com" },
+			{ text: "Pague o Pix\n\nAcessar: https://8.8.8.8" },
 			{ text: "CODIGO" },
 		]);
 	});
@@ -113,12 +113,12 @@ describe("menções em grupo (frente B)", () => {
 		});
 		await sendWhatsAppMessage(socket, groupJid, {
 			type: "image",
-			url: "https://e.com/a.jpg",
+			url: "https://8.8.8.8/a.jpg",
 			caption: "foto\n@all",
 			mentionAll: true,
 		});
 		expect(sendMessage).toHaveBeenLastCalledWith(groupJid, {
-			image: { url: "https://e.com/a.jpg" },
+			image: { url: "https://8.8.8.8/a.jpg" },
 			caption: "foto\n@all",
 			mentionAll: true,
 		});
@@ -126,20 +126,20 @@ describe("menções em grupo (frente B)", () => {
 		// mas o runtime aplica contextInfo (ver message-sender.ts).
 		await sendWhatsAppMessage(socket, groupJid, {
 			type: "sticker",
-			url: "https://e.com/f.webp",
+			url: "https://8.8.8.8/f.webp",
 			mentionAll: true,
 		});
 		expect(sendMessage).toHaveBeenLastCalledWith(groupJid, {
-			sticker: { url: "https://e.com/f.webp" },
+			sticker: { url: "https://8.8.8.8/f.webp" },
 			mentionAll: true,
 		});
 		await sendWhatsAppMessage(socket, groupJid, {
 			type: "audio",
-			url: "https://e.com/a.ogg",
+			url: "https://8.8.8.8/a.ogg",
 			mentions: ["5586999990001@s.whatsapp.net"],
 		});
 		expect(sendMessage).toHaveBeenLastCalledWith(groupJid, {
-			audio: { url: "https://e.com/a.ogg" },
+			audio: { url: "https://8.8.8.8/a.ogg" },
 			ptt: undefined,
 			mentions: ["5586999990001@s.whatsapp.net"],
 		});

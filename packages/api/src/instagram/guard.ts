@@ -17,9 +17,9 @@ import type { InstagramClient } from "./client";
  *   (é o mecanismo da Meta para abrir a conversa a partir do comentário),
  *   mas conta no teto.
  * - respeita o teto de 200 DMs/hora por conta (limite da Meta): conta as
- *   DMs enviadas/enviando da última hora na caixa de entrada; a linha é
- *   reservada antes do envio para reduzir corrida entre envios simultâneos
- *   (não é trava atômica — ver limitação em FRENTE-IG.md).
+ *   DMs enviadas/enviando da última hora na caixa de entrada; a reserva da
+ *   linha "enviando" acontece numa transação com advisory lock por conta,
+ *   então envios simultâneos não furam o teto.
  * - bloqueia envio de automação para contato em opt-out (resposta manual
  *   humana e confirmação de opt-out são isentas dessa regra, mas não da
  *   janela nem do teto).
@@ -272,54 +272,75 @@ export function createGuardedInstagramClient(input: {
 		text: string | null;
 		send: () => Promise<T>;
 	}): Promise<T> {
-		const state = await getInstagramSendState(
-			input.db,
-			{
-				accountId: input.accountId,
-				deviceId: input.deviceId,
-				igsid: input.igsid,
-			},
-			now(),
-		);
-		const decision = evaluateInstagramSendGuard({
-			kind: input.kind,
-			privateReply: args.privateReply,
-			lastInboundAt: state.lastInboundAt,
-			outboundLastHour: state.outboundLastHour,
-			optOut: state.optOut,
-			now: now(),
-		});
-		const threadId =
-			state.threadId ??
-			(await ensureInstagramThread(input.db, {
-				deviceId: input.deviceId,
-				igsid: input.igsid,
-				contactId: input.contactId,
-				contactName: input.username,
-			}));
-		if (!decision.allowed) {
-			await input.db.insert(inboxMessage).values({
-				id: crypto.randomUUID(),
+		// Reserva atômica: advisory lock por conta + recontagem + linha
+		// "enviando" na mesma transação. Sem isso, N envios simultâneos
+		// liam o mesmo contador e todos passavam do teto de 200/hora.
+		const reservation = await input.db.transaction(async (tx) => {
+			const txDb = tx as unknown as Db;
+			await tx.execute(
+				sql`select pg_advisory_xact_lock(hashtext(${`instagram-dm:${input.deviceId}`}))`,
+			);
+			const state = await getInstagramSendState(
+				txDb,
+				{
+					accountId: input.accountId,
+					deviceId: input.deviceId,
+					igsid: input.igsid,
+				},
+				now(),
+			);
+			const decision = evaluateInstagramSendGuard({
+				kind: input.kind,
+				privateReply: args.privateReply,
+				lastInboundAt: state.lastInboundAt,
+				outboundLastHour: state.outboundLastHour,
+				optOut: state.optOut,
+				now: now(),
+			});
+			const threadId =
+				state.threadId ??
+				(await ensureInstagramThread(txDb, {
+					deviceId: input.deviceId,
+					igsid: input.igsid,
+					contactId: input.contactId,
+					contactName: input.username,
+				}));
+			if (!decision.allowed) {
+				await tx.insert(inboxMessage).values({
+					id: crypto.randomUUID(),
+					threadId,
+					direction: "outbound",
+					messageType: args.messageType,
+					text: args.text,
+					deliveryStatus: "bloqueada",
+					error: decision.message,
+					raw: {
+						canal: "instagram",
+						origem: input.kind,
+						codigo: decision.code,
+					},
+				});
+				return { decision, threadId, messageRowId: null as string | null };
+			}
+			const messageRowId = crypto.randomUUID();
+			await tx.insert(inboxMessage).values({
+				id: messageRowId,
 				threadId,
 				direction: "outbound",
 				messageType: args.messageType,
 				text: args.text,
-				deliveryStatus: "bloqueada",
-				error: decision.message,
-				raw: { canal: "instagram", origem: input.kind, codigo: decision.code },
+				deliveryStatus: "enviando",
+				raw: { canal: "instagram", origem: input.kind },
 			});
-			throw new InstagramSendBlockedError(decision);
-		}
-		const messageRowId = crypto.randomUUID();
-		await input.db.insert(inboxMessage).values({
-			id: messageRowId,
-			threadId,
-			direction: "outbound",
-			messageType: args.messageType,
-			text: args.text,
-			deliveryStatus: "enviando",
-			raw: { canal: "instagram", origem: input.kind },
+			return { decision, threadId, messageRowId };
 		});
+		const { decision, threadId } = reservation;
+		if (!decision.allowed || !reservation.messageRowId) {
+			throw new InstagramSendBlockedError(
+				decision as Extract<InstagramGuardDecision, { allowed: false }>,
+			);
+		}
+		const messageRowId = reservation.messageRowId;
 		try {
 			const result = await args.send();
 			await input.db

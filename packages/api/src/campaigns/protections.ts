@@ -95,34 +95,47 @@ export function dailyLimitForDay(
 	return baseLimit + Math.max(0, growthPerDay) * Math.max(0, dayIndex);
 }
 
-/** Dias corridos (calendário local) entre o início e `now`. */
+/**
+ * Dia de calendário em America/Fortaleza (fuso do usuário; UTC-3 o ano
+ * todo, sem horário de verão). Antes era o fuso do servidor — no Docker
+ * (UTC) o teto diário renovava às 21h de Fortaleza e a contagem do dia
+ * misturava dois dias locais.
+ */
+function partesFortaleza(instante: Date): {
+	ano: number;
+	mes: number;
+	dia: number;
+} {
+	const partes = new Intl.DateTimeFormat("en-CA", {
+		timeZone: "America/Fortaleza",
+		year: "numeric",
+		month: "2-digit",
+		day: "2-digit",
+	}).formatToParts(instante);
+	const valor = (tipo: string) =>
+		Number(partes.find((parte) => parte.type === tipo)?.value ?? "0");
+	return { ano: valor("year"), mes: valor("month"), dia: valor("day") };
+}
+
+/** Dias corridos (calendário de Fortaleza) entre o início e `now`. */
 export function campaignDayIndex(startedAt: Date, now: Date): number {
-	const start = new Date(
-		startedAt.getFullYear(),
-		startedAt.getMonth(),
-		startedAt.getDate(),
-	);
-	const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-	return Math.max(
-		0,
-		Math.round((today.getTime() - start.getTime()) / 86_400_000),
-	);
+	const inicio = partesFortaleza(startedAt);
+	const hoje = partesFortaleza(now);
+	const diff =
+		Date.UTC(hoje.ano, hoje.mes - 1, hoje.dia) -
+		Date.UTC(inicio.ano, inicio.mes - 1, inicio.dia);
+	return Math.max(0, Math.round(diff / 86_400_000));
 }
 
-/** Início do próximo dia (calendário local) — quando o teto diário renova. */
-export function nextDayStart(now: Date): Date {
-	return new Date(
-		now.getFullYear(),
-		now.getMonth(),
-		now.getDate() + 1,
-		0,
-		0,
-		5,
-	);
-}
-
+/** Início do dia de Fortaleza que contém `now` (00:00 local = 03:00 UTC). */
 export function startOfDay(now: Date): Date {
-	return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+	const { ano, mes, dia } = partesFortaleza(now);
+	return new Date(Date.UTC(ano, mes - 1, dia, 3));
+}
+
+/** Início do próximo dia em Fortaleza — quando o teto diário renova. */
+export function nextDayStart(now: Date): Date {
+	return new Date(startOfDay(now).getTime() + 86_400_000 + 5_000);
 }
 
 const OPT_OUT_WORDS = new Set([

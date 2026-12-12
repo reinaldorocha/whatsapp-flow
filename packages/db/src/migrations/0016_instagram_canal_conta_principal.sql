@@ -1,0 +1,2 @@
+ALTER TABLE "instagram_account_settings" ADD COLUMN "channel_active" boolean DEFAULT true NOT NULL;--> statement-breakpoint
+ALTER TABLE "instagram_account_settings" ADD COLUMN "is_default" boolean DEFAULT false NOT NULL;

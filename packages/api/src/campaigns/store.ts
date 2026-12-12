@@ -543,34 +543,66 @@ export function createCampaignSenders(db: Database): CampaignSenders {
 				});
 			}
 			const textoComOptOut = appendWhatsAppOptOutHint(text);
+			const media = campaignRow.mediaUrl ?? "";
 			const result =
-				messageType === "imagem"
+				messageType === "video"
 					? await sendDeviceMessage(
 							campaignRow.deviceId,
 							toPhoneJid(recipient.destination),
-							{
-								type: "image",
-								url: campaignRow.mediaUrl ?? "",
-								caption: textoComOptOut,
-							},
+							{ type: "video", url: media, caption: textoComOptOut },
 						)
-					: messageType === "link"
+					: messageType === "audio"
 						? await sendDeviceMessage(
 								campaignRow.deviceId,
 								toPhoneJid(recipient.destination),
-								{
-									type: "link-preview",
-									text: textoComOptOut.includes(campaignRow.mediaUrl ?? "")
-										? textoComOptOut
-										: `${textoComOptOut}\n${campaignRow.mediaUrl ?? ""}`,
-									url: campaignRow.mediaUrl ?? "",
-								},
+								{ type: "audio", url: media },
 							)
-						: await sendDeviceMessage(
-								campaignRow.deviceId,
-								toPhoneJid(recipient.destination),
-								{ type: "text", text: textoComOptOut },
-							);
+						: messageType === "documento"
+							? await sendDeviceMessage(
+									campaignRow.deviceId,
+									toPhoneJid(recipient.destination),
+									{
+										type: "document",
+										url: media,
+										fileName: "documento",
+										caption: textoComOptOut,
+									},
+								)
+							: messageType === "figurinha"
+								? await sendDeviceMessage(
+										campaignRow.deviceId,
+										toPhoneJid(recipient.destination),
+										{ type: "sticker", url: media },
+									)
+								: messageType === "imagem"
+									? await sendDeviceMessage(
+											campaignRow.deviceId,
+											toPhoneJid(recipient.destination),
+											{
+												type: "image",
+												url: campaignRow.mediaUrl ?? "",
+												caption: textoComOptOut,
+											},
+										)
+									: messageType === "link"
+										? await sendDeviceMessage(
+												campaignRow.deviceId,
+												toPhoneJid(recipient.destination),
+												{
+													type: "link-preview",
+													text: textoComOptOut.includes(
+														campaignRow.mediaUrl ?? "",
+													)
+														? textoComOptOut
+														: `${textoComOptOut}\n${campaignRow.mediaUrl ?? ""}`,
+													url: campaignRow.mediaUrl ?? "",
+												},
+											)
+										: await sendDeviceMessage(
+												campaignRow.deviceId,
+												toPhoneJid(recipient.destination),
+												{ type: "text", text: textoComOptOut },
+											);
 			return { providerMessageId: result.messageId ?? null };
 		},
 		async sendEmail({ campaign: campaignRow, recipient, subject, body }) {

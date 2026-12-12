@@ -4,6 +4,7 @@ import { getActiveOrganizationMembership } from "@whatsapp-flow/api/authorizatio
 import {
 	processCampaignDispatchJob,
 	startCampaignOptOutListener,
+	sweepStuckCampaigns,
 } from "@whatsapp-flow/api/campaigns/jobs";
 import {
 	confirmUnsubscribe,
@@ -122,6 +123,7 @@ import { Hono, type Context as HonoContext } from "hono";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import { streamSSE } from "hono/streaming";
+import { clientIp, createRateLimiter } from "./rate-limit";
 import {
 	mergePrivateThreadsForContact,
 	upsertPrivateContact,
@@ -169,6 +171,38 @@ async function requireActiveSession(c: HonoContext) {
 }
 
 app.use(logger());
+
+// Rate limit das rotas públicas (webhooks/descadastro/páginas): sem isto,
+// flood de POST forjado consumia CPU/banco e tentava token sem custo.
+// Limites generosos para não atrapalhar Getfy/Meta legítimos.
+const webhookRateLimiter = createRateLimiter({
+	limit: 600,
+	windowMs: 60_000,
+});
+const publicRateLimiter = createRateLimiter({ limit: 120, windowMs: 60_000 });
+app.use(async (c, next) => {
+	const path = c.req.path;
+	const isWebhook =
+		path.startsWith("/api/integracoes/") ||
+		path.startsWith("/api/instagram/webhook") ||
+		path.startsWith("/api/whatsapp/meta/webhook") ||
+		path.startsWith("/api/flows/");
+	const isPublic =
+		path.startsWith("/api/campanhas/descadastrar") ||
+		path.startsWith("/privacidade/") ||
+		path.startsWith("/exclusao-de-dados/");
+	if (isWebhook || isPublic) {
+		const limiter = isWebhook ? webhookRateLimiter : publicRateLimiter;
+		if (
+			!limiter.allow(
+				`${path.split("/").slice(0, 4).join("/")}:${clientIp(c.req.raw.headers)}`,
+			)
+		) {
+			return c.text("Muitas requisições; tente de novo em instantes", 429);
+		}
+	}
+	await next();
+});
 app.use(
 	"/*",
 	cors({
@@ -589,6 +623,21 @@ app.get("/api/instagram/oauth/callback", async (c) => {
 		);
 	}
 	const code = c.req.query("code");
+	// Se há sessão no navegador, ela precisa ser a de quem iniciou a
+	// conexão (state assinado). Sem sessão (cookie não veio no redirect),
+	// o state assinado de 10min continua sendo a prova.
+	if (state) {
+		const session = await auth.api
+			.getSession({ headers: c.req.raw.headers })
+			.catch(() => null);
+		if (session && session.user.id !== state.userId) {
+			return c.redirect(
+				backTo(
+					`instagram=erro&mensagem=${encodeURIComponent("A sessão atual é de outro usuário; entre com a conta que iniciou a conexão e tente de novo")}`,
+				),
+			);
+		}
+	}
 	if (!state || !code) {
 		return c.redirect(
 			backTo(
@@ -1544,6 +1593,15 @@ async function startBackgroundServices() {
 	void sweepGroupSchedules().catch(() => undefined);
 	setInterval(
 		() => void sweepGroupSchedules().catch(() => undefined),
+		60 * 1000,
+	).unref?.();
+	// Varredura de campanhas travadas (cadeia de jobs quebrada).
+	const sweepCampaigns = async () => {
+		await sweepStuckCampaigns(db);
+	};
+	void sweepCampaigns().catch(() => undefined);
+	setInterval(
+		() => void sweepCampaigns().catch(() => undefined),
 		60 * 1000,
 	).unref?.();
 	await reconnectDevices();

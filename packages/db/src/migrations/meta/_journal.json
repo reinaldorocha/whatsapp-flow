@@ -1,118 +1,125 @@
 {
-	"version": "7",
-	"dialect": "postgresql",
-	"entries": [
-		{
-			"idx": 0,
-			"version": "7",
-			"when": 1,
-			"tag": "0000_canonical_baseline",
-			"breakpoints": true
-		},
-		{
-			"idx": 1,
-			"version": "7",
-			"when": 1784181136079,
-			"tag": "0001_massive_doctor_doom",
-			"breakpoints": true
-		},
-		{
-			"idx": 2,
-			"version": "7",
-			"when": 1784603877188,
-			"tag": "0002_lyrical_silvermane",
-			"breakpoints": true
-		},
-		{
-			"idx": 3,
-			"version": "7",
-			"when": 1784616735742,
-			"tag": "0003_awesome_stark_industries",
-			"breakpoints": true
-		},
-		{
-			"idx": 4,
-			"version": "7",
-			"when": 1784620023476,
-			"tag": "0004_known_human_robot",
-			"breakpoints": true
-		},
-		{
-			"idx": 5,
-			"version": "7",
-			"when": 1784655072643,
-			"tag": "0005_keen_lord_tyger",
-			"breakpoints": true
-		},
-		{
-			"idx": 6,
-			"version": "7",
-			"when": 1797014182387,
-			"tag": "0006_getfy_e_importacao_csv",
-			"breakpoints": true
-		},
-		{
-			"idx": 7,
-			"version": "7",
-			"when": 1797014554332,
-			"tag": "0007_instagram",
-			"breakpoints": true
-		},
-		{
-			"idx": 8,
-			"version": "7",
-			"when": 1797021106724,
-			"tag": "0008_instagram_extras",
-			"breakpoints": true
-		},
-		{
-			"idx": 9,
-			"version": "7",
-			"when": 1797021107724,
-			"tag": "0009_zaprei_getfy_varios_fluxos",
-			"breakpoints": true
-		},
-		{
-			"idx": 10,
-			"version": "7",
-			"when": 1797021108724,
-			"tag": "0010_campanhas",
-			"breakpoints": true
-		},
-		{
-			"idx": 11,
-			"version": "7",
-			"when": 1797022802171,
-			"tag": "0011_caixa_whatsapp_origem",
-			"breakpoints": true
-		},
-		{
-			"idx": 12,
-			"version": "7",
-			"when": 1797030121997,
-			"tag": "0012_grupos_comunidades",
-			"breakpoints": true
-		},
-		{
-			"idx": 13,
-			"version": "7",
-			"when": 1797030122997,
-			"tag": "0013_conversa_grupo_disparo_manual",
-			"breakpoints": true
-		},
-		{
-			"idx": 14,
-			"version": "7",
-			"when": 1797030123997,
-			"tag": "0014_grupos_agendamento_campanha",
-			"breakpoints": true
-		},
-		{
-			"idx": 15,
-			"version": "7",
-			"when": 1797030124997,
-			"tag": "0015_grupos_moderacao_boas_vindas",
-			"breakpoints": true
-		}
-	]
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1,
+      "tag": "0000_canonical_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1784181136079,
+      "tag": "0001_massive_doctor_doom",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1784603877188,
+      "tag": "0002_lyrical_silvermane",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1784616735742,
+      "tag": "0003_awesome_stark_industries",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1784620023476,
+      "tag": "0004_known_human_robot",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1784655072643,
+      "tag": "0005_keen_lord_tyger",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797014182387,
+      "tag": "0006_getfy_e_importacao_csv",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797014554332,
+      "tag": "0007_instagram",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797021106724,
+      "tag": "0008_instagram_extras",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797021107724,
+      "tag": "0009_zaprei_getfy_varios_fluxos",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797021108724,
+      "tag": "0010_campanhas",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797022802171,
+      "tag": "0011_caixa_whatsapp_origem",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797030121997,
+      "tag": "0012_grupos_comunidades",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797030122997,
+      "tag": "0013_conversa_grupo_disparo_manual",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797030123997,
+      "tag": "0014_grupos_agendamento_campanha",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797030124997,
+      "tag": "0015_grupos_moderacao_boas_vindas",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797036316479,
+      "tag": "0016_instagram_canal_conta_principal",
+      "breakpoints": true
+    }
+  ]
 }

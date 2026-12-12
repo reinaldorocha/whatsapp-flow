@@ -46,9 +46,11 @@ type Resultado = {
 export function SimuladorFluxoZap({
 	nodes,
 	edges,
+	flowId,
 }: {
 	nodes: Node[];
 	edges: Edge[];
+	flowId?: string;
 }) {
 	const organization = useActiveOrganization();
 	const trpc = useTRPC();
@@ -62,6 +64,18 @@ export function SimuladorFluxoZap({
 	const simularMut = useMutation(
 		trpc.fluxoFerramentas.simular.mutationOptions({
 			onSuccess: (data) => setResultado(data),
+			onError: (error) => toast.error(error.message),
+		}),
+	);
+
+	const [testePhone, setTestePhone] = useState("");
+	const [testeConfirm, setTesteConfirm] = useState(false);
+	const testarRealMut = useMutation(
+		trpc.fluxoFerramentas.testarReal.mutationOptions({
+			onSuccess: (data) =>
+				toast.success(
+					`Teste real enviado para ${data.phone} (status: ${data.status})`,
+				),
 			onError: (error) => toast.error(error.message),
 		}),
 	);
@@ -161,6 +175,52 @@ export function SimuladorFluxoZap({
 				>
 					{simularMut.isPending ? "Simulando..." : "Simular caminho"}
 				</Button>
+
+				{flowId ? (
+					<div className="flex flex-col gap-2 rounded-md border border-amber-300 p-3 text-xs">
+						<span className="font-medium">
+							Teste real (envia de verdade, separado da simulação)
+						</span>
+						<span className="text-muted-foreground">
+							Envia este fluxo ativo para o número informado, com dados
+							fictícios. Use um número de teste seu.
+						</span>
+						<Input
+							className="h-7 text-xs"
+							placeholder="Telefone com DDD, ex.: 86 99999-0000"
+							value={testePhone}
+							onChange={(event) => setTestePhone(event.target.value)}
+							aria-label="Telefone para o teste real"
+						/>
+						<label className="flex items-center gap-2">
+							<input
+								type="checkbox"
+								checked={testeConfirm}
+								onChange={(event) => setTesteConfirm(event.target.checked)}
+							/>
+							Confirmo que é meu número de teste e quero receber o envio real
+						</label>
+						<Button
+							size="sm"
+							variant="outline"
+							className="h-8 w-fit text-xs"
+							disabled={
+								!testeConfirm || !testePhone.trim() || testarRealMut.isPending
+							}
+							onClick={() =>
+								testarRealMut.mutate({
+									tenantId: organization.id,
+									flowId,
+									phone: testePhone,
+									confirm: true,
+									variables,
+								})
+							}
+						>
+							{testarRealMut.isPending ? "Enviando..." : "Enviar teste real"}
+						</Button>
+					</div>
+				) : null}
 
 				{resultado && (
 					<div className="flex flex-col gap-2">

@@ -29,10 +29,11 @@ function Field({
 	children: React.ReactNode;
 }) {
 	return (
-		<div className="flex flex-col gap-1">
+		// biome-ignore lint/a11y/noLabelWithoutControl: o controle vem em children e fica associado ao label
+		<label className="flex flex-col gap-1">
 			<span className="text-[10px] text-muted-foreground">{label}</span>
 			{children}
-		</div>
+		</label>
 	);
 }
 
